@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../services/api_service.dart';
+import '../../../services/api_client.dart';
 import '../../../utils/error_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
@@ -136,8 +137,8 @@ class _RolesScreenState extends State<RolesScreen> {
 
     if (result != true) return;
     try {
-      if (isEdit) {
-        await _api.put('roles/${existing!['id']}', data: {
+      if (existing != null) {
+        await _api.put('roles/${existing['id']}', data: {
           'display_name': displayNameCtrl.text.trim(),
           'description': descCtrl.text.trim(),
           'is_admin': isAdmin,
@@ -157,6 +158,12 @@ class _RolesScreenState extends State<RolesScreen> {
           SnackBar(content: Text(isEdit ? 'تم تحديث الدور' : 'تم إنشاء الدور'), backgroundColor: AppColors.success),
         );
         _loadData();
+        // تعديل دورٍ ما قد يغيّر صلاحيات هذا المستخدم نفسه (إن كان يحمل
+        // ذلك الدور). نُعيد التحميل فوراً وإلا بقيت الأزرار على حال
+        // قديمة حتى إعادة تشغيل التطبيق. الفشل هنا غير قاتل: canPerform
+        // يبقي الأزرار ظاهرة.
+        await ApiClient().loadMyPermissions();
+        if (mounted) setState(() {});
       }
     } catch (e) {
       if (mounted) {

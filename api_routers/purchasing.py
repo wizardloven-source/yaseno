@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from api_routers.shared import bootstrap, logger, ApiResponse, CreatePurchaseOrderRequest, get_current_user
 from core.application.security.authorization import get_current_user_context
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["purchasing"])
 
@@ -59,7 +60,7 @@ async def list_purchase_orders(
 @router.post("/api/purchase-orders", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
 async def create_purchase_order(request: CreatePurchaseOrderRequest, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("purchasing.create_order"):
+    if not (_ctx and _ctx.has_permission("purchasing.create_order")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.domain.purchasing.entities import PurchaseOrder, PurchaseLine
@@ -144,7 +145,7 @@ async def get_purchase_order(order_id: str, current_user: dict = Depends(get_cur
 @router.post("/api/purchase-orders/{order_id}/post", response_model=ApiResponse)
 async def post_purchase_order(order_id: str, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("purchasing.post_order"):
+    if not (_ctx and _ctx.has_permission("purchasing.post_order")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.application.purchasing.commands import PostPurchaseOrderCommand
@@ -170,7 +171,7 @@ async def post_purchase_order(order_id: str, current_user: dict = Depends(get_cu
 
 @router.post("/api/purchase-orders/{order_id}/receive", response_model=ApiResponse)
 async def receive_purchase_order(order_id: str, request: ReceivePurchaseOrderRequest = None,
-                                 current_user: dict = Depends(get_current_user)):
+                                 current_user: dict = Depends(get_current_user), _auth: object = require_permission("purchasing.receive_order")):
     try:
         from core.application.purchasing.commands import ReceivePurchaseOrderCommand
         if request is None:
@@ -225,6 +226,7 @@ async def return_purchase_order(
     order_id: str,
     request: ReturnPurchaseOrderRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("purchasing.return_order"),
 ):
     try:
         from core.domain.purchasing.entities import PurchaseOrder, PurchaseLine

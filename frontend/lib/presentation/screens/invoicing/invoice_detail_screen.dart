@@ -2,6 +2,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../services/api_service.dart';
+import '../../../services/api_client.dart';
 import '../../../models/invoicing/invoice_model.dart';
 import '../../../data/repositories/product_repository.dart';
 import '../../../data/models/product_model.dart';
@@ -252,6 +253,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
       }
     }
 
+    if (!mounted) return null;
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -305,7 +307,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: Text(
-                        productsError!,
+                        productsError,
                         style: const TextStyle(color: AppColors.danger),
                       ),
                     ),
@@ -441,23 +443,28 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
         centerTitle: true,
         actions: [
           if (_invoice != null && _invoice!.isDraft) ...[
-            IconButton(
-              icon: const Icon(Icons.send, color: AppColors.success),
-              onPressed: _postInvoice,
-              tooltip: 'ترحيل',
-            ),
+            // الإخفاء تحسين للواجهة فقط؛ الخادم هو الحاكم
+            // (invoicing.post_invoice).
+            if (ApiClient().canPerform('invoicing.post_invoice'))
+              IconButton(
+                icon: const Icon(Icons.send, color: AppColors.success),
+                onPressed: _postInvoice,
+                tooltip: 'ترحيل',
+              ),
           ],
           if (_invoice != null && _invoice!.isPosted) ...[
-            IconButton(
-              icon: const Icon(Icons.cancel, color: AppColors.warning),
-              onPressed: _cancelInvoice,
-              tooltip: 'إلغاء',
-            ),
-            IconButton(
-              icon: const Icon(Icons.reply, color: AppColors.secondary),
-              onPressed: _returnInvoice,
-              tooltip: 'مرتجع',
-            ),
+            if (ApiClient().canPerform('invoicing.cancel_invoice'))
+              IconButton(
+                icon: const Icon(Icons.cancel, color: AppColors.warning),
+                onPressed: _cancelInvoice,
+                tooltip: 'إلغاء',
+              ),
+            if (ApiClient().canPerform('invoicing.return_invoice'))
+              IconButton(
+                icon: const Icon(Icons.reply, color: AppColors.secondary),
+                onPressed: _returnInvoice,
+                tooltip: 'مرتجع',
+              ),
           ],
         ],
       ),
@@ -578,8 +585,9 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                           Text(
                             line.productName,
                             style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textSecondary,
+                              fontSize: 12,
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                       ],

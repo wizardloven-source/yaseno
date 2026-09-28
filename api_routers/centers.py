@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from api_routers.shared import (
     bootstrap, logger, ApiResponse, get_current_user
 )
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["centers"])
 
@@ -178,7 +179,8 @@ async def get_cost_center(center_code: str, current_user: dict = Depends(get_cur
 @router.post("/api/cost-centers", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
 async def create_cost_center(
     request: CenterCreateRequest,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """إنشاء مركز تكلفة أو ربح جديد."""
     try:
@@ -241,7 +243,8 @@ async def create_cost_center(
 async def update_cost_center(
     center_code: str,
     request: CenterUpdateRequest,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """تحديث مركز تكلفة موجود."""
     try:
@@ -303,7 +306,8 @@ async def update_cost_center(
 @router.post("/api/cost-centers/{center_code}/activate", response_model=ApiResponse)
 async def activate_cost_center(
     center_code: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """تفعيل مركز تكلفة."""
     try:
@@ -330,7 +334,8 @@ async def activate_cost_center(
 async def suspend_cost_center(
     center_code: str,
     reason: Optional[str] = Query(None),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """تعليق مركز تكلفة."""
     try:
@@ -360,7 +365,8 @@ async def suspend_cost_center(
 async def close_cost_center(
     center_code: str,
     reason: Optional[str] = Query(None),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """إغلاق مركز تكلفة."""
     try:
@@ -389,7 +395,8 @@ async def close_cost_center(
 @router.delete("/api/cost-centers/{center_code}", response_model=ApiResponse)
 async def delete_cost_center(
     center_code: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """حذف مركز تكلفة (فقط إذا كان في حالة مسودة)."""
     try:
@@ -427,7 +434,8 @@ async def delete_cost_center(
 async def update_center_budget(
     center_code: str,
     request: CenterBudgetUpdateRequest,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """تحديث ميزانية مركز تكلفة."""
     try:
@@ -466,7 +474,8 @@ async def update_center_budget(
 @router.post("/api/cost-centers/allocations", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
 async def create_allocation(
     request: CenterAllocationRequest,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """إنشاء توزيع مصروفات بين المراكز."""
     try:
@@ -517,7 +526,8 @@ async def create_allocation(
 @router.post("/api/cost-centers/allocations/{allocation_id}/post", response_model=ApiResponse)
 async def post_allocation(
     allocation_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """ترحيل توزيع المصروفات."""
     try:
@@ -565,7 +575,8 @@ async def cost_center_performance_report(
     center_code: Optional[str] = Query(None, description="رمز المركز"),
     from_date: Optional[date] = Query(None, description="من تاريخ"),
     to_date: Optional[date] = Query(None, description="إلى تاريخ"),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """تقرير أداء مراكز التكلفة."""
     try:
@@ -615,7 +626,8 @@ async def cost_center_performance_report(
 async def cost_center_budget_variance_report(
     center_code: Optional[str] = Query(None),
     period: Optional[str] = Query(None, description="الفترة: monthly, quarterly, yearly"),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     """تقرير انحرافات ميزانية مراكز التكلفة."""
     try:

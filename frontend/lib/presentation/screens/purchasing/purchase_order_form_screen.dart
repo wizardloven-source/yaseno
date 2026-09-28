@@ -28,7 +28,6 @@ class _PurchaseOrderFormScreenState extends State<PurchaseOrderFormScreen> {
   bool _isLoading = false;
   bool _isSaving = false;
   String _currency = 'USD';
-  Map<String, dynamic>? _orderData;
 
   bool get _isEdit => widget.orderId != null;
 
@@ -55,7 +54,6 @@ class _PurchaseOrderFormScreenState extends State<PurchaseOrderFormScreen> {
       final response = await _api.getPurchaseOrder(widget.orderId!);
       final data = response['data'] ?? response;
       setState(() {
-        _orderData = data;
         _supplierNameController.text = data['supplier_name'] ?? '';
         _notesController.text = data['notes'] ?? '';
         _lines = (data['lines'] as List? ?? []).map((l) => _OrderLine(

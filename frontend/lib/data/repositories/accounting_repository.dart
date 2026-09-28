@@ -1,4 +1,3 @@
-import 'package:decimal/decimal.dart';
 import '../../domain/entities/journal_entry.dart';
 import '../../domain/entities/account.dart';
 import '../../services/api_client.dart';

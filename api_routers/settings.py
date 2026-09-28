@@ -150,6 +150,19 @@ class UpdateAllSettingsRequest(BaseModel):
     printer: Optional[Dict[str, Any]] = None
     backup: Optional[Dict[str, Any]] = None
 
+    # بيانات الشركة (تُخزن كمفاتيح مسطحة في فئة system)
+    company_name: Optional[str] = None
+    company_logo: Optional[str] = None
+    company_address: Optional[str] = None
+    company_city: Optional[str] = None
+    company_country: Optional[str] = None
+    company_phone: Optional[str] = None
+    company_email: Optional[str] = None
+    commercial_registration: Optional[str] = None
+    tax_number: Optional[str] = None
+    fiscal_year_start_month: Optional[int] = None
+    multi_currency_enabled: Optional[bool] = None
+
 
 # ---------- Customer Branches ----------
 
@@ -308,6 +321,7 @@ def _find_opening_offset_account(uow):
 async def create_currency(
     request: CreateCurrencyRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_currencies"),
 ):
     try:
         from core.application.currency.commands import CreateCurrencyCommand
@@ -416,6 +430,7 @@ async def update_currency(
     currency_id: str,
     request: UpdateCurrencyRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_currencies"),
 ):
     try:
         from core.application.currency.commands import UpdateCurrencyCommand
@@ -442,6 +457,7 @@ async def update_currency(
 async def delete_currency(
     currency_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_currencies"),
 ):
     try:
         from core.application.currency.commands import DeleteCurrencyCommand
@@ -459,6 +475,7 @@ async def delete_currency(
 async def set_base_currency(
     currency_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_currencies"),
 ):
     try:
         from core.application.currency.commands import SetBaseCurrencyCommand
@@ -477,6 +494,7 @@ async def set_exchange_rate(
     currency_id: str,
     request: SetExchangeRateRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_currencies"),
 ):
     try:
         from core.application.currency.commands import SetExchangeRateCommand
@@ -502,6 +520,7 @@ async def set_exchange_rate(
 async def create_site(
     request: CreateSiteRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_sites"),
 ):
     try:
         from core.application.sites.commands import CreateSiteCommand
@@ -640,6 +659,7 @@ async def update_site(
     site_id: str,
     request: UpdateSiteRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_sites"),
 ):
     try:
         from core.application.sites.commands import UpdateSiteCommand
@@ -672,6 +692,7 @@ async def update_site(
 async def delete_site(
     site_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_sites"),
 ):
     try:
         from core.application.sites.commands import DeleteSiteCommand
@@ -689,6 +710,7 @@ async def delete_site(
 async def set_default_site(
     site_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_sites"),
 ):
     try:
         from core.application.sites.commands import SetDefaultSiteCommand
@@ -710,6 +732,7 @@ async def set_default_site(
 async def create_center(
     request: CreateCenterRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     try:
         from core.application.centers.commands import CreateCenterCommand
@@ -815,6 +838,7 @@ async def update_center(
     center_id: str,
     request: UpdateCenterRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     try:
         from core.application.centers.commands import UpdateCenterCommand
@@ -847,6 +871,7 @@ async def update_center(
 async def delete_center(
     center_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     try:
         from core.application.centers.commands import DeleteCenterCommand
@@ -864,6 +889,7 @@ async def delete_center(
 async def activate_center(
     center_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     try:
         from core.application.centers.commands import ActivateCenterCommand
@@ -881,6 +907,7 @@ async def activate_center(
 async def suspend_center(
     center_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     try:
         from core.application.centers.commands import SuspendCenterCommand
@@ -898,6 +925,7 @@ async def suspend_center(
 async def close_center(
     center_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     try:
         from core.application.centers.commands import CloseCenterCommand
@@ -915,6 +943,7 @@ async def close_center(
 async def create_allocation(
     request: CreateAllocationRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     try:
         from core.application.centers.commands import CreateAllocationCommand
@@ -944,6 +973,7 @@ async def create_allocation(
 async def post_allocation(
     allocation_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_centers"),
 ):
     try:
         from core.application.centers.commands import PostAllocationCommand
@@ -968,6 +998,23 @@ async def get_settings(current_user: dict = Depends(get_current_user)):
         from fastapi.encoders import jsonable_encoder
         query_bus = bootstrap.container.resolve("query_bus")
         data = query_bus.dispatch(GetSettingsQuery())
+
+        # إضافة بيانات الشركة المخزنة كمسطحة (متوافقة مع تطبيق الإعدادات)
+        if isinstance(data, dict):
+            from core.infrastructure.db.postgres.settings_repository import SettingsRepository
+            saved = SettingsRepository().get_all(category="system")
+            data["company_name"] = saved.get("company_name", "")
+            data["company_logo"] = saved.get("company_logo", "")
+            data["company_address"] = saved.get("company_address", "")
+            data["company_city"] = saved.get("company_city", "")
+            data["company_country"] = saved.get("company_country", "LB")
+            data["company_phone"] = saved.get("company_phone", "")
+            data["company_email"] = saved.get("company_email", "")
+            data["commercial_registration"] = saved.get("commercial_registration", "")
+            data["tax_number"] = saved.get("tax_number", "")
+            data["fiscal_year_start_month"] = saved.get("fiscal_year_start_month", "1")
+            data["multi_currency_enabled"] = saved.get("multi_currency_enabled", "false")
+
         return ApiResponse(success=True, message="تم جلب الإعدادات بنجاح", data=jsonable_encoder(data))
     except Exception as e:
         logger.error(f"Error getting settings: {e}", exc_info=True)
@@ -991,6 +1038,7 @@ async def get_ui_settings(current_user: dict = Depends(get_current_user)):
 async def update_ui_settings(
     request: UpdateUiSettingsRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.update_settings"),
 ):
     try:
         from core.application.settings.commands import UpdateUiSettingsCommand
@@ -1022,6 +1070,7 @@ async def update_ui_settings(
 async def update_all_settings(
     request: UpdateAllSettingsRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.update_settings"),
 ):
     try:
         from core.application.settings.commands import UpdateAllSettingsCommand
@@ -1041,6 +1090,28 @@ async def update_all_settings(
             updated_by=current_user["username"],
         )
         result = command_bus.dispatch(command)
+
+        # حفظ بيانات الشركة كمسطحة في فئة system (متوافقة مع تطبيق الإعدادات)
+        company_data = {
+            "company_name": request.company_name,
+            "company_logo": request.company_logo,
+            "company_address": request.company_address,
+            "company_city": request.company_city,
+            "company_country": request.company_country,
+            "company_phone": request.company_phone,
+            "company_email": request.company_email,
+            "commercial_registration": request.commercial_registration,
+            "tax_number": request.tax_number,
+        }
+        company_data = {k: v for k, v in company_data.items() if v is not None}
+        if request.fiscal_year_start_month is not None:
+            company_data["fiscal_year_start_month"] = str(request.fiscal_year_start_month)
+        if request.multi_currency_enabled is not None:
+            company_data["multi_currency_enabled"] = "true" if request.multi_currency_enabled else "false"
+        if company_data:
+            from core.infrastructure.db.postgres.settings_repository import SettingsRepository
+            SettingsRepository().set_bulk(company_data, category="system")
+
         return ApiResponse(success=True, message="تم تحديث الإعدادات بنجاح", data=jsonable_encoder(result))
     except Exception as e:
         logger.error(f"Error updating all settings: {e}", exc_info=True)
@@ -1056,6 +1127,7 @@ async def create_customer_branch(
     customer_id: str,
     request: CreateBranchRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("customers.create_customer"),
 ):
     try:
         from core.application.customer_branch.commands import CreateBranchCommand
@@ -1195,6 +1267,7 @@ async def update_branch(
     branch_id: str,
     request: UpdateBranchRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_branches"),
 ):
     try:
         from core.application.customer_branch.commands import UpdateBranchCommand
@@ -1233,6 +1306,7 @@ async def update_branch(
 async def delete_branch(
     branch_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_branches"),
 ):
     try:
         from core.application.customer_branch.commands import DeleteBranchCommand
@@ -1250,6 +1324,7 @@ async def delete_branch(
 async def activate_branch(
     branch_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_branches"),
 ):
     try:
         from core.application.customer_branch.commands import ActivateBranchCommand
@@ -1267,6 +1342,7 @@ async def activate_branch(
 async def deactivate_branch(
     branch_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_branches"),
 ):
     try:
         from core.application.customer_branch.commands import DeactivateBranchCommand
@@ -1285,6 +1361,7 @@ async def set_default_branch(
     branch_id: str,
     request: SetDefaultBranchRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("settings.manage_branches"),
 ):
     try:
         from core.application.customer_branch.commands import SetDefaultBranchCommand
@@ -1536,6 +1613,61 @@ async def list_permission_groups(
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
 
 
+@router.get("/api/permissions/me", response_model=ApiResponse)
+async def get_my_permissions(current_user: dict = Depends(get_current_user)):
+    """صلاحيات المستخدم الحالي.
+
+    تحتاجها الواجهة لتعطيل الأزرار قبل وصول الطلب إلى الخادم -- مثلاً
+    إخفاء زر الحذف لمن لا يملك الصلاحية -- بدل انتظار 403 ثم عرض رسالة خطأ
+    بعد أن يشعر المستخدم بأن شيئاً ما قد حدث فعلاً.
+
+    SELF-SCOPED: تتطلب مصادقة فقط ولا تتطلب صلاحية، لأنها تعيد صلاحيات
+    صاحب الطلب نفسه ولا بيانات أي مستخدم آخر.
+
+    ملاحظة مهمة: المدير العام يتجاوز كل الفحوص، وقد تكون قائمته
+    `permissions` فارغة رغم أنه يملك كل شيء. لذلك نعيد كل الصلاحيات
+    المفعّلة في الحالة تلك، وإلا لأظهر عميلُه عناصر الواجهة مخفية.
+    """
+    from core.application.security.authorization import get_current_user_context
+
+    ctx = get_current_user_context()
+    if ctx is None:
+        # get_current_user مرّ، لكن لا يوجد سياق مُعبّأ. لا نُعيد قائمة
+        # فارغة قد يقرأها العميل على أنها "لا صلاحيات".
+        return ApiResponse(
+            success=False,
+            message="تعذّر تحديد صلاحيات المستخدم الحالي",
+            errors=["no_user_context"],
+        )
+
+    try:
+        permissions = sorted(ctx.permissions)
+
+        if ctx.is_super_admin:
+            with bootstrap.uow() as uow:
+                from sqlalchemy import text as sa_text
+                permissions = sorted(
+                    row["code"] for row in uow.session.execute(
+                        sa_text("SELECT code FROM permissions WHERE is_active = TRUE")
+                    ).mappings().all()
+                )
+
+        return ApiResponse(
+            success=True,
+            message="تم جلب صلاحيات المستخدم الحالي",
+            data={
+                "username": ctx.username,
+                "roles": sorted(ctx.roles),
+                "is_super_admin": ctx.is_super_admin,
+                "permissions": permissions,
+                "count": len(permissions),
+            },
+        )
+    except Exception as e:
+        logger.error(f"Error getting my permissions: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
 # =============================================================================
 # FISCAL PERIODS (الفترات المالية)
 # =============================================================================
@@ -1573,7 +1705,7 @@ async def list_fiscal_periods(current_user: dict = Depends(get_current_user)):
 
 
 @router.post("/api/fiscal-periods", response_model=ApiResponse)
-async def create_fiscal_period(request: CreatePeriodRequest, current_user: dict = Depends(get_current_user)):
+async def create_fiscal_period(request: CreatePeriodRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("settings.manage_fiscal_periods")):
     try:
         from datetime import date as dt_date
         from sqlalchemy import text
@@ -1602,7 +1734,7 @@ async def create_fiscal_period(request: CreatePeriodRequest, current_user: dict 
 
 
 @router.post("/api/fiscal-periods/{period_id}/close", response_model=ApiResponse)
-async def close_fiscal_period(period_id: str, current_user: dict = Depends(get_current_user)):
+async def close_fiscal_period(period_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("settings.manage_fiscal_periods")):
     try:
         from sqlalchemy import text
         with bootstrap.uow() as uow:
@@ -1630,7 +1762,7 @@ async def close_fiscal_period(period_id: str, current_user: dict = Depends(get_c
 
 
 @router.post("/api/fiscal-periods/{period_id}/reopen", response_model=ApiResponse)
-async def reopen_fiscal_period(period_id: str, current_user: dict = Depends(get_current_user)):
+async def reopen_fiscal_period(period_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("settings.manage_fiscal_periods")):
     try:
         from sqlalchemy import text
         with bootstrap.uow() as uow:
@@ -1662,7 +1794,7 @@ async def reopen_fiscal_period(period_id: str, current_user: dict = Depends(get_
 # =============================================================================
 
 @router.post("/api/fiscal-periods/{period_id}/close-year", response_model=ApiResponse)
-async def close_fiscal_year(period_id: str, request: CloseYearRequest, current_user: dict = Depends(get_current_user)):
+async def close_fiscal_year(period_id: str, request: CloseYearRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("settings.manage_fiscal_periods")):
     try:
         from sqlalchemy import text
         from core.application.accounting.commands import CreateJournalEntryCommand, PostJournalEntryCommand
@@ -1902,6 +2034,7 @@ async def list_audit_log(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("accounting.view_audit_log"),
 ):
     try:
         with bootstrap.uow() as uow:
@@ -1967,7 +2100,7 @@ async def list_audit_log(
 # =============================================================================
 
 @router.post("/api/opening-balances", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
-async def create_opening_balances(request: OpeningBalancesRequest, current_user: dict = Depends(get_current_user)):
+async def create_opening_balances(request: OpeningBalancesRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("accounting.post_entry")):
     try:
         from sqlalchemy import text
         from core.application.accounting.commands import CreateJournalEntryCommand, PostJournalEntryCommand
@@ -2038,7 +2171,7 @@ async def create_opening_balances(request: OpeningBalancesRequest, current_user:
 
 
 @router.get("/api/opening-balances", response_model=ApiResponse)
-async def get_opening_balances(current_user: dict = Depends(get_current_user)):
+async def get_opening_balances(current_user: dict = Depends(get_current_user), _auth: object = require_permission("accounting.view_account_balance")):
     try:
         from sqlalchemy import text
         with bootstrap.uow() as uow:

@@ -8,7 +8,6 @@ import '../../../theme/app_text_styles.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../../utils/currency_helper.dart';
-import '../../widgets/app_widgets.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/status_chip.dart';

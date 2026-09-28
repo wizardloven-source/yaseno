@@ -34,7 +34,7 @@ PERM = {
 
 def _check_perm(perm: str):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission(perm):
+    if not (_ctx and _ctx.has_permission(perm)):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
 
 

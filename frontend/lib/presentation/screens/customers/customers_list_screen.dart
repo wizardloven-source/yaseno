@@ -12,7 +12,6 @@ import '../../../theme/app_dimensions.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/excel_import_screen.dart';
 import '../../widgets/empty_state.dart';
-import '../../widgets/error_state.dart';
 import '../../widgets/loading_state.dart';
 
 class CustomersListScreen extends StatefulWidget {
@@ -167,13 +166,6 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
         icon: const Icon(Icons.add),
         label: const Text('عميل جديد'),
       ),
-    );
-  }
-
-  Widget _buildError() {
-    return ErrorState(
-      message: ErrorUtils.sanitize(_error),
-      onRetry: _loadAll,
     );
   }
 

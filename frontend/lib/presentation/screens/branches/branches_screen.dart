@@ -271,15 +271,6 @@ class _BranchesScreenState extends State<BranchesScreen> {
     }
   }
 
-  String _branchTypeLabel(String? type) {
-    switch (type) {
-      case 'warehouse': return 'مستودع';
-      case 'branch': return 'فرع';
-      case 'office': return 'مكتب';
-      default: return type ?? 'غير محدد';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(

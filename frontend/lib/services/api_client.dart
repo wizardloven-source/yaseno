@@ -4,7 +4,6 @@ import 'package:logger/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
-import 'dart:convert';
 
 class ApiClient {
   static final ApiClient _instance = ApiClient._internal();
@@ -27,6 +26,16 @@ class ApiClient {
   String? _accessToken;
   String? _refreshToken;
   Completer<void>? _refreshMutex;
+
+  // ---------------------------------------------------------------------------
+  // ذاكرة الصلاحيات للمستخدم الحالي (GET /permissions/me)
+  //
+  // تُستخدم لتعطيل/إخفاء الأزرار قبل إرسال الطلب، بدل انتظار 403.
+  // يجب تصفيرها عند الخروج، وإلا ورث المستخدم التالي صلاحيات سابقه داخل
+  // الواجهة -- باب مغلق في الخادم لكنه مفتوح على الشاشة.
+  // ---------------------------------------------------------------------------
+  Set<String>? _permissionCache;
+  bool? _isSuperAdminCache;
   
   ApiClient._internal() {
     _dio = Dio(BaseOptions(
@@ -156,6 +165,8 @@ class ApiClient {
     } finally {
       _accessToken = null;
       _refreshToken = null;
+      _permissionCache = null;
+      _isSuperAdminCache = null;
       await _storage.delete(key: 'access_token');
       await _storage.delete(key: 'refresh_token');
     }
@@ -206,7 +217,75 @@ class ApiClient {
   }
   
   bool get isAuthenticated => _accessToken != null;
-  
+
+  // =========================================================================
+  // Current user's permissions
+  // =========================================================================
+
+  /// يجلب صلاحيات المستخدم الحالي مرة واحدة ويخزّنها.
+  ///
+  /// استدعِها بعد تسجيل الدخول، أو عند تغيّر الدور من شاشة الأدوار، حتى
+  /// تنعكس التغييرات على الأزرار دون إعادة تشغيل التطبيق.
+  Future<bool> loadMyPermissions() async {
+    try {
+      final response = await _dio.get('/permissions/me');
+      final body = response.data;
+      if (body is Map && body['success'] == true) {
+        final data = body['data'];
+        if (data is Map) {
+          final list = data['permissions'];
+          _permissionCache = list is List
+              ? list.map((e) => e.toString()).toSet()
+              : <String>{};
+          _isSuperAdminCache = data['is_super_admin'] == true;
+          return true;
+        }
+      }
+    } on DioException catch (e) {
+      _logger.e('loadMyPermissions failed: ${e.response?.statusCode}');
+    }
+    // عند الفشل: نترك الذاكرة **غير محمّلة** (null) لا فارغة.
+    //
+    // الفارق جوهري: null يعني permissionsLoaded == false، فيرى canPerform
+    // أن التطبيق لا يعرف، ويُبقي كل شيء ظاهراً (fail-open للعرض).
+    // أمّا <String>{} الفارغة فتعني Loaded==true، فيسقط canPerform إلى
+    // hasPermission == false فيختفي كل إجراء من الواجهة.
+    //
+    // hasPermission نفسه يبقى fail-closed (يرجع false عند null) لأن مَن
+    // يسألها يريد جواباً حازماً. والخادم يبقى الحاكم دائماً.
+    _permissionCache = null;
+    _isSuperAdminCache = null;
+    return false;
+  }
+
+  /// هل يملك المستخدم الحالي هذه الصلاحية؟
+  ///
+  /// فحص سريع للعرض فقط؛ الخادم يبقى مصدر الحقيقة. قبل استدعاء
+  /// [loadMyPermissions] يُرجع false لكل شيء عدا المدير العام.
+  bool hasPermission(String code) {
+    if (_isSuperAdminCache == true) return true;
+    return _permissionCache?.contains(code) ?? false;
+  }
+
+  bool get isSuperAdmin => _isSuperAdminCache == true;
+
+  bool get permissionsLoaded => _permissionCache != null;
+
+  /// هل يُعرض الإجراء لهذا المستخدم؟
+  ///
+  /// عن قصد عكسي لفحص الخادم: الخادم **fail-closed** (يمنع عند غياب
+  /// الصلاحية)، أما الواجهة **fail-open**: إن لم تُحمَّل الصلاحيات بعد
+  /// (مستخدم جديد، فشل شبكة) نُبقي الزر ظاهراً.
+  ///
+  /// السبب: إخفاء الزر عند عدم اليقين يحجب وظيفة شرعية عن مستخدم لم
+  /// يُخطئ، ويبدو كعطل في التطبيق. والخادم يبقى الحاكم: إن ضُغط الزر
+  /// فسيُرفض بـ403 مع رسالة واضحة. أما الإخفاء المؤكد فيجب أن يكون
+  /// مبنياً على معرفة اليقين بأن الصلاحية غائبة.
+  bool canPerform(String code) {
+    if (!permissionsLoaded) return true;   // غير محمّل = لا نخفي شيئاً
+    return hasPermission(code);
+  }
+
   Dio get dio => _dio;
   
   // =========================================================================

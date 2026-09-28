@@ -8,6 +8,7 @@ import uuid
 from pydantic import BaseModel, Field
 
 from api_routers.shared import bootstrap, logger, ApiResponse, get_current_user
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["reconciliation"])
 
@@ -69,7 +70,7 @@ class MatchPaymentRequest(BaseModel):
 
 
 @router.post("/api/reconciliations", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
-async def create_reconciliation(request: CreateReconciliationRequest, current_user: dict = Depends(get_current_user)):
+async def create_reconciliation(request: CreateReconciliationRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("reconciliations.create_reconciliation")):
     try:
         from sqlalchemy import text
         with bootstrap.uow() as uow:
@@ -137,7 +138,7 @@ async def create_reconciliation(request: CreateReconciliationRequest, current_us
 
 
 @router.get("/api/reconciliations", response_model=ApiResponse)
-async def list_reconciliations(current_user: dict = Depends(get_current_user)):
+async def list_reconciliations(current_user: dict = Depends(get_current_user), _auth: object = require_permission("reconciliations.view_reconciliation")):
     try:
         from sqlalchemy import text
         with bootstrap.uow() as uow:
@@ -178,7 +179,7 @@ async def list_reconciliations(current_user: dict = Depends(get_current_user)):
 
 
 @router.get("/api/reconciliations/{reconciliation_id}", response_model=ApiResponse)
-async def get_reconciliation(reconciliation_id: str, current_user: dict = Depends(get_current_user)):
+async def get_reconciliation(reconciliation_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("reconciliations.view_reconciliation")):
     try:
         from sqlalchemy import text
         with bootstrap.uow() as uow:
@@ -253,7 +254,7 @@ async def get_reconciliation(reconciliation_id: str, current_user: dict = Depend
 
 
 @router.post("/api/reconciliations/{reconciliation_id}/match", response_model=ApiResponse)
-async def match_reconciliation_item(reconciliation_id: str, request: MatchPaymentRequest, current_user: dict = Depends(get_current_user)):
+async def match_reconciliation_item(reconciliation_id: str, request: MatchPaymentRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("reconciliations.match_reconciliation")):
     try:
         from sqlalchemy import text
         with bootstrap.uow() as uow:
@@ -351,7 +352,7 @@ async def match_reconciliation_item(reconciliation_id: str, request: MatchPaymen
 
 
 @router.post("/api/reconciliations/{reconciliation_id}/complete", response_model=ApiResponse)
-async def complete_reconciliation(reconciliation_id: str, current_user: dict = Depends(get_current_user)):
+async def complete_reconciliation(reconciliation_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("reconciliations.complete_reconciliation")):
     try:
         from sqlalchemy import text
         with bootstrap.uow() as uow:
@@ -432,7 +433,7 @@ def _extract_entry_id(result):
 
 
 @router.post("/api/currency/revaluation", response_model=ApiResponse)
-async def run_fx_revaluation(request: RevaluationRequest, current_user: dict = Depends(get_current_user)):
+async def run_fx_revaluation(request: RevaluationRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("accounting.post_entry")):
     try:
         from sqlalchemy import text
         from core.application.accounting.commands import CreateJournalEntryCommand, PostJournalEntryCommand

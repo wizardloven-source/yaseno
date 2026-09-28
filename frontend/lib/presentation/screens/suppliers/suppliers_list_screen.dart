@@ -4,11 +4,11 @@ import 'package:decimal/decimal.dart';
 import '../../../data/models/supplier_model.dart';
 import '../../../data/repositories/supplier_repository.dart';
 import '../../../services/api_service.dart';
+import '../../../services/api_client.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
-import '../../widgets/app_widgets.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_state.dart';
 import '../../widgets/loading_state.dart';
@@ -210,7 +210,7 @@ class _SuppliersListScreenState extends State<SuppliersListScreen> {
                       : 'الرصيد المستحق: —',
                   style: const TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
+                    color: AppColors.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -261,16 +261,20 @@ class _SuppliersListScreenState extends State<SuppliersListScreen> {
                         ],
                       ),
                     ),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(Icons.delete, color: AppColors.danger),
-                          SizedBox(width: 8),
-                          Text('حذف', style: TextStyle(color: AppColors.danger)),
-                        ],
+                    // الإخفاء تحسين للواجهة فقط؛ الخادم هو الحاكم
+                    // (suppliers.delete_supplier)، فلو ظهر الزر خطأً
+                    // سيُرفض بـ403 برسالة واضحة.
+                    if (ApiClient().canPerform('suppliers.delete_supplier'))
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete, color: AppColors.danger),
+                            SizedBox(width: 8),
+                            Text('حذف', style: TextStyle(color: AppColors.danger)),
+                          ],
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ],
@@ -403,6 +407,7 @@ class _SuppliersListScreenState extends State<SuppliersListScreen> {
 
     if (confirm == true) {
       final success = await SupplierRepository.deleteSupplier(supplier.id);
+      if (!mounted) return;
       if (success) {
         _loadSuppliers();
         ScaffoldMessenger.of(context).showSnackBar(

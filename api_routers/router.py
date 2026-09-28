@@ -27,6 +27,8 @@ from api_routers.sales_cycle.deliveries_router import router as deliveries_route
 from api_routers.sales_cycle.picking_router import router as picking_router
 from api_routers.sales_cycle.shipping_router import router as shipping_router
 from api_routers.imports import router as imports_router
+from api_routers.onboarding import router as onboarding_router
+from api_routers.google_sync import router as google_sync_router
 from api_routers.pos.sessions_router import router as pos_sessions_router
 from api_routers.pos.receipts_router import router as pos_receipts_router
 from api_routers.pos.sync_router import router as pos_sync_router
@@ -57,3 +59,5 @@ app.include_router(pos_sessions_router)
 app.include_router(pos_receipts_router)
 app.include_router(pos_sync_router)
 app.include_router(imports_router)
+app.include_router(onboarding_router)
+app.include_router(google_sync_router)

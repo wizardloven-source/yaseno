@@ -108,5 +108,3 @@ export 'sales/picking_grid_screen.dart';
 export 'sales/shipping_board_screen.dart';
 export 'pos/pos_cart_screen.dart';
 export 'pos/pos_receipts_list_screen.dart';
-export 'pos/pos_receipts_list_screen.dart';
-export 'pos/pos_receipts_list_screen.dart';

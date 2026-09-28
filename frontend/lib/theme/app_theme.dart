@@ -69,19 +69,19 @@ class AppTheme {
         ),
       ),
 
-      // ─── Card (خلفية بيضاء، ظل ناعم، زوايا 8) ───────────────
+      // ─── Card (خلفية بيضاء، ظل أوضح وحدود أدكن لتمييز النوافذ في النهاري) ─
       cardTheme: CardThemeData(
         color: AppColors.cardBackground,
-        elevation: 0,
-        shadowColor: AppColors.cardShadow,
+        elevation: 2,
+        shadowColor: const Color(0x14000000),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppDimens.radiusCard),
           side: const BorderSide(
-            color: AppColors.cardBorder,
+            color: Color(0xFFE0E6ED),
             width: 1,
           ),
         ),
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       ),
 
       // ─── ElevatedButton (أزرار: ارتفاع 44، زوايا 6) ─────────

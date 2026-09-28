@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import '../../../services/api_service.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/currency_helper.dart';
@@ -27,7 +26,6 @@ class _CentersScreenState extends State<CentersScreen> {
   final _managerController = TextEditingController();
   final _budgetController = TextEditingController();
   String _selectedType = 'department';
-  String _selectedStatus = 'active';
 
   @override
   void initState() {
@@ -149,7 +147,6 @@ class _CentersScreenState extends State<CentersScreen> {
     _managerController.text = center?['manager_name'] ?? '';
     _budgetController.text = (center?['budget_total'] ?? '').toString();
     _selectedType = center?['center_type'] ?? center?['type'] ?? 'department';
-    _selectedStatus = center?['status'] ?? 'active';
 
     showDialog(
       context: context,
@@ -280,6 +277,7 @@ TextButton(
       } else {
         data['code'] = _codeController.text.trim();
         if ((data['code'] ?? '').toString().isEmpty) {
+          if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('الرمز مطلوب')),
           );
@@ -287,7 +285,9 @@ TextButton(
         }
         await _api.post('centers', data: data);
       }
+      if (!dialogContext.mounted) return;
       Navigator.pop(dialogContext);
+      if (!mounted) return;
       _loadData();
     } catch (e) {
       if (mounted) {
@@ -605,6 +605,7 @@ TextButton(
                           ? null
                           : descriptionController.text.trim(),
                     });
+                    if (!mounted) return;
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
@@ -613,8 +614,10 @@ TextButton(
                         ),
                       );
                     }
+                    if (!ctx.mounted) return;
                     Navigator.pop(ctx);
                   } catch (e) {
+                    if (!mounted) return;
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(

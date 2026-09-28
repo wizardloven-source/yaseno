@@ -24,7 +24,10 @@ async def list_journal_entries(
     from_date: Optional[date] = Query(None),
     to_date: Optional[date] = Query(None),
     current_user: dict = Depends(get_current_user),
-    _auth: object = require_permission("view_journal_entry"),
+    # SECURITY: was require_permission("view_journal_entry"), which is not in
+    # the seed catalogue, so this gate could never pass for a non-super-admin.
+    # The catalogue code is "accounting.view_entry".
+    _auth: object = require_permission("accounting.view_entry"),
 ):
     try:
         with bootstrap.uow() as uow:
@@ -77,7 +80,7 @@ async def list_journal_entries(
 
 
 @router.get("/api/journal-entries/{entry_id}", response_model=ApiResponse)
-async def get_journal_entry(entry_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("view_journal_entry")):
+async def get_journal_entry(entry_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("accounting.view_entry")):
     try:
         with bootstrap.uow() as uow:
             repo = uow.journal_entries
@@ -226,7 +229,10 @@ async def list_accounts(
     account_type: Optional[str] = Query(None),
     include_inactive: bool = Query(False),
     current_user: dict = Depends(get_current_user),
-    _auth: object = require_permission("view_account_balance"),
+    # SECURITY: was require_permission("view_account_balance"), which is not
+    # in the seed catalogue. The catalogue code is
+    # "accounting.view_account_balance".
+    _auth: object = require_permission("accounting.view_account_balance"),
 ):
     try:
         with bootstrap.uow() as uow:
@@ -252,7 +258,7 @@ async def list_accounts(
 
 
 @router.post("/api/accounts", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
-async def create_account(request: CreateAccountRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("manage_accounts")):
+async def create_account(request: CreateAccountRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("accounting.manage_accounts")):
     try:
         from core.application.accounts.commands import CreateAccountCommand
         

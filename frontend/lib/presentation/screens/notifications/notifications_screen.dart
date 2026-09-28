@@ -53,7 +53,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _unreadCount = unread is int
             ? unread
             : (unread is num
-                  ? (unread as num).toInt()
+                  ? unread.toInt()
                   : int.tryParse(unread?.toString() ?? '') ?? 0);
         _isLoading = false;
       });

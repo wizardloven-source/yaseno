@@ -6,8 +6,28 @@ IMPORTANT: These must be used AFTER get_current_user in the endpoint signature,
 because they rely on the UserContext being set by get_current_user.
 """
 from fastapi import HTTPException, Depends
+import logging
 
 from core.application.security.authorization import get_current_user_context
+
+logger = logging.getLogger(__name__)
+
+
+def _deny(what: str, value: str):
+    """Raise a 403 with a generic, client-safe message.
+
+    The required permission/role is logged server-side but NOT returned to the
+    client. It used to be returned as
+    ``f"ليس لديك صلاحية: {permission}"``, which meant the user-facing text
+    depended on which guard style the route used -- the inline guards all say
+    "ليس لديك الصلاحية المطلوبة" -- and it leaked internal permission codes
+    to the client, where they surface verbatim in the Flutter SnackBar.
+    """
+    logger.warning(
+        "Access denied: %s=%s (path not logged to keep this helper context-free)",
+        what, value,
+    )
+    raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
 
 
 def require_permission(permission: str):
@@ -23,10 +43,7 @@ def require_permission(permission: str):
         if ctx is None:
             raise HTTPException(status_code=401, detail="غير مصرح - يرجى تسجيل الدخول")
         if not ctx.has_permission(permission):
-            raise HTTPException(
-                status_code=403,
-                detail=f"ليس لديك صلاحية: {permission}",
-            )
+            _deny("permission", permission)
         return ctx
     return Depends(dependency)
 
@@ -38,10 +55,7 @@ def require_role(role: str):
         if ctx is None:
             raise HTTPException(status_code=401, detail="غير مصرح - يرجى تسجيل الدخول")
         if not ctx.has_role(role):
-            raise HTTPException(
-                status_code=403,
-                detail=f"ليس لديك الدور المطلوب: {role}",
-            )
+            _deny("role", role)
         return ctx
     return Depends(dependency)
 
@@ -53,9 +67,6 @@ def require_any_role(*roles: str):
         if ctx is None:
             raise HTTPException(status_code=401, detail="غير مصرح - يرجى تسجيل الدخول")
         if not ctx.has_any_role(*roles):
-            raise HTTPException(
-                status_code=403,
-                detail=f"يجب أن يكون لديك أحد الأدوار: {', '.join(roles)}",
-            )
+            _deny("any of roles", ", ".join(roles))
         return ctx
     return Depends(dependency)

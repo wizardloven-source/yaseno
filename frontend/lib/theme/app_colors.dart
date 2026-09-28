@@ -31,7 +31,7 @@ class AppColors {
   static const Color secondary = Color(0xFF1976A8); // الثانوي
   static const Color background = Color(0xFFF5F6FA); // الخلفية
   static const Color textPrimary = Color(0xFF243447); // النصوص الأساسية
-  static const Color textMuted = Color(0xFF7A8A9B); // النصوص الثانوية
+  static const Color textMuted = Color(0xFF5F6D7E); // كان #7A8A9B → موحّد مع textSecondary لأعلى تباين
   static const Color success = Color(0xFF1FA85B); // النجاح
   static const Color warning = Color(0xFFE07B1F); // التحذير
   static const Color danger = Color(0xFFD64545); // الخطر
@@ -84,16 +84,16 @@ class AppColors {
   static const Color sidebarIcon = Color(0xFF5D7B93);
   static const Color sidebarIconSelected = Color(0xFF1A5276);
   static const Color sidebarDivider = Color(0xFFEDF0F3);
-  static const Color sidebarSectionHeader = Color(0xFF7F8C8D);
+  static const Color sidebarSectionHeader = Color(0xFF5F6D7E);
 
   // ─── البطاقات (Cards) ──────────────────────────────────────
   static const Color cardBackground = Color(0xFFFFFFFF); // خلفية بيضاء
   static const Color cardShadow = Color(0x0F000000); // 0 2px 12px rgba(0,0,0,0.06)
   static const Color cardBorder = Color(0xFFEDF0F3);
 
-  // ─── النصوص ────────────────────────────────────────────────
-  static const Color textSecondary = Color(0xFF7F8C8D); // Muted
-  static const Color textHint = Color(0xFF95A5A6);
+  // ─── النصوص (محدّثة للوضع النهاري: تباين أعلى) ───────
+  static const Color textSecondary = Color(0xFF5F6D7E); // كان #7F8C8D باهتاً → أدكن لتباين 6:1
+  static const Color textHint = Color(0xFF6B7C8F); // كان #95A5A6 → أدكن لقراءة أوضح
   static const Color textOnPrimary = Color(0xFFFFFFFF);
 
   // ─── الخلفيات ──────────────────────────────────────────────

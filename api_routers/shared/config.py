@@ -50,11 +50,45 @@ except Exception as e:
 # JWT Configuration
 # =============================================================================
 
+def _is_production() -> bool:
+    """True when ENV names a production deployment (case-insensitive, tolerant)."""
+    return os.getenv("ENV", "development").strip().lower() in {
+        "production", "prod",
+    }
+
+
 def _load_or_generate_secret_key() -> str:
+    """Resolve the JWT signing key.
+
+    SECURITY (P0-01): the signing key must never be sourced from a file that
+    can end up in version control. In production we require JWT_SECRET_KEY
+    (or SECRET_KEY) from the environment and refuse to boot without it, so a
+    leaked repo cannot be used to mint tokens.
+
+    In non-production we keep the existing generate-and-persist behaviour so a
+    developer checkout still starts without extra setup.
+    """
     secret_file = Path(__file__).resolve().parent.parent.parent / ".jwt_secret"
+
+    if _is_production():
+        # Fail loudly: never fall back to a file, and never auto-generate, in
+        # production. An auto-generated key would differ on every restart and
+        # silently invalidate all issued tokens.
+        raise RuntimeError(
+            "JWT_SECRET_KEY must be set when ENV=production. Refusing to start: "
+            "deriving the signing key from a file or generating one at boot "
+            "would allow token forgery (if the file is in version control) or "
+            "mass session invalidation (if generated). Set JWT_SECRET_KEY in the "
+            "environment and rotate it if the old key was ever committed."
+        )
+
     if secret_file.exists():
         stored = secret_file.read_text().strip()
         if stored:
+            logging.getLogger("api.secret").warning(
+                "JWT_SECRET_KEY env var not set; using the local .jwt_secret file. "
+                "This is acceptable in development ONLY."
+            )
             return stored
     import secrets
     generated = secrets.token_urlsafe(48)
@@ -77,7 +111,12 @@ def _load_or_generate_secret_key() -> str:
     )
     return generated
 
-SECRET_KEY = os.getenv("JWT_SECRET_KEY") or os.getenv("SECRET_KEY") or _load_or_generate_secret_key()
+
+SECRET_KEY = (
+    os.getenv("JWT_SECRET_KEY")
+    or os.getenv("SECRET_KEY")
+    or _load_or_generate_secret_key()
+)
 ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "30"))

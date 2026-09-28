@@ -20,7 +20,6 @@ class StatsCardWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final onSurfaceVar = Theme.of(context).colorScheme.onSurfaceVariant;
     return Card(
       elevation: 2,

@@ -60,7 +60,6 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
   List<Map<String, dynamic>> _customerSuggestions = [];
   bool _showCustomerSuggestions = false;
   bool _isSearchingCustomers = false;
-  bool _showCustomerDropdown = false;
 
   List<Map<String, dynamic>> _customerBranches = [];
   String? _selectedBranchId;
@@ -119,9 +118,6 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
   }
 
   Future<void> _searchCustomers(String query) async {
-    setState(() {
-      _showCustomerDropdown = false;
-    });
     if (query.length < 2) {
       setState(() {
         _customerSuggestions = _allCustomers.take(20).toList();
@@ -149,7 +145,6 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
     setState(() {
       _customerSuggestions = _allCustomers;
       _showCustomerSuggestions = true;
-      _showCustomerDropdown = true;
     });
   }
 
@@ -160,7 +155,6 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
       _selectedCustomerId = cid;
       _customerSuggestions = [];
       _showCustomerSuggestions = false;
-      _showCustomerDropdown = false;
       _selectedBranchId = null;
       _customerBranches = [];
       _showBranchSelector = false;
@@ -338,7 +332,6 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
         onTap: () {
           setState(() {
             _showCustomerSuggestions = false;
-            _showCustomerDropdown = false;
           });
           for (final line in _lines) {
             line.showProductSuggestions = false;

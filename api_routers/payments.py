@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, status, HTTPException
 from pydantic import BaseModel, Field
 
 from api_routers.shared import bootstrap, logger, ApiResponse, CreatePaymentRequest, get_current_user
+from api_routers.shared.auth_deps import require_permission
 from core.application.security.authorization import get_current_user_context
 
 router = APIRouter(prefix="", tags=["payments"])
@@ -66,7 +67,7 @@ async def list_payments(
 @router.post("/api/payments", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
 async def create_payment(request: CreatePaymentRequest, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("payments.create_payment"):
+    if not (_ctx and _ctx.has_permission("payments.create_payment")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.domain.payments.entities import Payment
@@ -157,7 +158,7 @@ async def get_payment(payment_id: str, current_user: dict = Depends(get_current_
 
 
 @router.post("/api/payments/{payment_id}/submit", response_model=ApiResponse)
-async def submit_payment(payment_id: str, current_user: dict = Depends(get_current_user)):
+async def submit_payment(payment_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("payments.submit_payment")):
     try:
         from core.domain.payments.value_objects import PaymentId
         with bootstrap.uow() as uow:
@@ -177,7 +178,7 @@ async def submit_payment(payment_id: str, current_user: dict = Depends(get_curre
 @router.post("/api/payments/{payment_id}/approve", response_model=ApiResponse)
 async def approve_payment(payment_id: str, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("payments.approve_payment"):
+    if not (_ctx and _ctx.has_permission("payments.approve_payment")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.application.payments.commands import ApprovePaymentCommand
@@ -197,7 +198,7 @@ async def approve_payment(payment_id: str, current_user: dict = Depends(get_curr
 
 @router.post("/api/payments/{payment_id}/reject", response_model=ApiResponse)
 async def reject_payment(payment_id: str, request: PaymentReasonRequest = None,
-                         current_user: dict = Depends(get_current_user)):
+                         current_user: dict = Depends(get_current_user), _auth: object = require_permission("payments.reject_payment")):
     try:
         from core.application.payments.commands import RejectPaymentCommand
         if request is None:
@@ -220,7 +221,7 @@ async def reject_payment(payment_id: str, request: PaymentReasonRequest = None,
 @router.post("/api/payments/{payment_id}/complete", response_model=ApiResponse)
 async def complete_payment(payment_id: str, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("payments.complete_payment"):
+    if not (_ctx and _ctx.has_permission("payments.complete_payment")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.application.payments.commands import CompletePaymentCommand
@@ -243,7 +244,7 @@ async def complete_payment(payment_id: str, current_user: dict = Depends(get_cur
 
 @router.post("/api/payments/{payment_id}/cancel", response_model=ApiResponse)
 async def cancel_payment(payment_id: str, request: PaymentReasonRequest = None,
-                         current_user: dict = Depends(get_current_user)):
+                         current_user: dict = Depends(get_current_user), _auth: object = require_permission("payments.cancel_payment")):
     try:
         from core.application.payments.commands import CancelPaymentCommand
         if request is None:
@@ -264,7 +265,7 @@ async def cancel_payment(payment_id: str, request: PaymentReasonRequest = None,
 
 
 @router.delete("/api/payments/{payment_id}", response_model=ApiResponse)
-async def delete_draft_payment(payment_id: str, current_user: dict = Depends(get_current_user)):
+async def delete_draft_payment(payment_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("payments.delete_payment")):
     try:
         from core.application.payments.commands import DeleteDraftPaymentCommand
         command_bus = bootstrap.container.resolve("command_bus")
@@ -285,7 +286,7 @@ async def delete_draft_payment(payment_id: str, current_user: dict = Depends(get
 # =============================================================================
 
 @router.post("/api/payments/{payment_id}/allocate", response_model=ApiResponse)
-async def allocate_payment(payment_id: str, request: AllocatePaymentRequest, current_user: dict = Depends(get_current_user)):
+async def allocate_payment(payment_id: str, request: AllocatePaymentRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("payments.allocate_payment")):
     try:
         from sqlalchemy import text
         with bootstrap.uow() as uow:

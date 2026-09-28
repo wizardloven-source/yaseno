@@ -9,6 +9,7 @@ from api_routers.shared import (
     get_current_user, filter_fields,
 )
 from core.application.security.authorization import get_current_user_context
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["customers"])
 
@@ -89,7 +90,7 @@ async def search_customers(
 @router.post("/api/customers", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
 async def create_customer(request: CreateCustomerRequest, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("customers.create_customer"):
+    if not (_ctx and _ctx.has_permission("customers.create_customer")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.domain.customers.entities import Customer
@@ -240,7 +241,7 @@ async def get_customer(customer_id: str, current_user: dict = Depends(get_curren
 @router.put("/api/customers/{customer_id}", response_model=ApiResponse)
 async def update_customer(customer_id: str, request: dict, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("customers.update_customer"):
+    if not (_ctx and _ctx.has_permission("customers.update_customer")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         data = filter_fields(request, [
@@ -275,7 +276,7 @@ async def update_customer(customer_id: str, request: dict, current_user: dict = 
 @router.delete("/api/customers/{customer_id}", response_model=ApiResponse)
 async def delete_customer(customer_id: str, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("customers.delete_customer"):
+    if not (_ctx and _ctx.has_permission("customers.delete_customer")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         with bootstrap.uow() as uow:
@@ -292,7 +293,7 @@ async def delete_customer(customer_id: str, current_user: dict = Depends(get_cur
 
 
 @router.post("/api/customers/{customer_id}/status", response_model=ApiResponse)
-async def change_customer_status(customer_id: str, request: dict, current_user: dict = Depends(get_current_user)):
+async def change_customer_status(customer_id: str, request: dict, current_user: dict = Depends(get_current_user), _auth: object = require_permission("customers.update_customer")):
     try:
         data = filter_fields(request, ["status"])
         with bootstrap.uow() as uow:
@@ -318,6 +319,16 @@ async def customer_statement(
     to_date: Optional[date] = Query(None),
     current_user: dict = Depends(get_current_user),
 ):
+    # SECURITY (P0-05): the customer financial statement is sensitive and had
+    # no permission check -- any authenticated user could dump any customer's
+    # invoices and payments. "customers.view_customer" already exists in the
+    # seed catalogue (core/bootstrap/seed.py:86).
+    #
+    # NOTE: fail-CLOSED. A missing UserContext is denied, matching the rest
+    # of the codebase.
+    _ctx = get_current_user_context()
+    if not (_ctx and _ctx.has_permission("customers.view_customer")):
+        raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from sqlalchemy import text
         to_date = to_date or date.today()
@@ -393,6 +404,7 @@ async def create_customer_branch(
     customer_id: str,
     request: CreateBranchRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("customers.create_customer"),
 ):
     try:
         from core.application.customer_branch.commands import CreateBranchCommand

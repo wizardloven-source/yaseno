@@ -1,6 +1,11 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 import '../../../services/api_service.dart';
+import '../../../services/onboarding_service.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/currency_helper.dart';
 import '../../../theme/app_colors.dart';
@@ -23,12 +28,124 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   bool _isSaving = false;
   late TabController _tabCtrl;
   Map<String, dynamic> _allSettings = {};
+  Map<String, dynamic> _googleSync = {};
+  bool _googleBusy = false;
+
+  Future<void> _loadGoogleSync() async {
+    setState(() => _googleBusy = true);
+    final res = await OnboardingService.instance.googleSyncStatus();
+    if (!mounted) return;
+    setState(() {
+      _googleSync = Map<String, dynamic>.from(res['data'] is Map ? res['data'] : {});
+      _googleBusy = false;
+    });
+  }
+
+  Future<void> _pickAndUploadGoogleCredentials() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+    );
+    if (picked == null || picked.files.isEmpty) return;
+    final path = picked.files.single.path;
+    if (path == null) {
+      _snack('لا يمكن قراءة الملف المختار');
+      return;
+    }
+    final contents = await File(path).readAsString();
+    if (!mounted) return;
+    setState(() => _googleBusy = true);
+    final res = await OnboardingService.instance.uploadGoogleCredentials(contents);
+    if (!mounted) return;
+    setState(() => _googleBusy = false);
+    if (res['success'] == true) {
+      _snack('تم حفظ بيانات الاعتماد بنجاح');
+      await _loadGoogleSync();
+    } else {
+      _snack('تعذر حفظ بيانات الاعتماد: ${res['message'] ?? 'غير معروف'}');
+    }
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _toggleGoogleSync(bool enabled) async {
+    setState(() => _googleBusy = true);
+    final res = await OnboardingService.instance.setGoogleSyncEnabled(enabled);
+    if (!mounted) return;
+    setState(() => _googleBusy = false);
+    if (res['success'] == true) {
+      _snack(enabled ? 'تم تفعيل المزامنة' : 'تم إيقاف المزامنة');
+      await _loadGoogleSync();
+    } else {
+      _snack('تعذر تغيير حالة المزامنة: ${res['message'] ?? ''}');
+    }
+  }
+
+  Future<void> _startGoogleAuth() async {
+    setState(() => _googleBusy = true);
+    final res = await OnboardingService.instance.startGoogleAuth();
+    if (!mounted) return;
+    setState(() => _googleBusy = false);
+    if (res['success'] == true) {
+      final data = res['data'] is Map ? res['data'] as Map : null;
+      final authUrl = data?['auth_url'] as String?;
+      if (authUrl != null && authUrl.isNotEmpty) {
+        try {
+          await launchUrlString(authUrl, mode: LaunchMode.externalApplication);
+        } catch (_) {}
+        _snack('تم فتح المتصفح - أكمل تسجيل الدخول ثم ارجع للتطبيق');
+      } else {
+        final vUrl = data?['verification_url'];
+        final uCode = data?['user_code'];
+        if (vUrl != null && uCode != null) {
+          _snack('افتح $vUrl وأدخل الرمز $uCode');
+        } else {
+          _snack('تم بدء التفويض - أكمل في المتصفح');
+        }
+      }
+      await _loadGoogleSync();
+    } else {
+      _snack('تعذر بدء التفويض: ${res['message'] ?? ''}');
+    }
+  }
+
+  Future<void> _syncNow() async {
+    setState(() => _googleBusy = true);
+    final res = await OnboardingService.instance.googleSyncNow();
+    if (!mounted) return;
+    setState(() => _googleBusy = false);
+    if (res['success'] == true) {
+      _snack('تمت المزامنة بنجاح');
+      await _loadGoogleSync();
+    } else {
+      _snack('فشلت المزامنة: ${res['message'] ?? ''}');
+    }
+  }
+
+  Future<void> _resetGoogleAuth() async {
+    setState(() => _googleBusy = true);
+    final res = await OnboardingService.instance.resetGoogleAuth();
+    if (!mounted) return;
+    setState(() => _googleBusy = false);
+    if (res['success'] == true) {
+      _snack('تمت إعادة التعيين');
+      await _loadGoogleSync();
+    } else {
+      _snack('تعذر إعادة التعيين: ${res['message'] ?? ''}');
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 7, vsync: this);
     _loadAllSettings();
+    _loadGoogleSync();
   }
 
   @override
@@ -49,6 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
         final ui = _allSettings['ui'];
         if (ui is Map) {
           final savedTheme = ui['theme'] ?? 'system';
+          if (!mounted) return;
           await context.read<ThemeProvider>().setMode(savedTheme);
         }
       }
@@ -140,10 +258,23 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   // TAB 1: الشركة
   // ══════════════════════════════════════════════════════════════
   Widget _buildCompanyTab() {
-    final inv = _section('invoicing');
     return ListView(
       padding: const EdgeInsets.all(AppDimens.s3),
       children: [
+        _sectionHeader('معالج الإعداد', Icons.rocket_launch),
+        Card(
+          elevation: 0,
+          color: AppColors.primaryContainer,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          child: ListTile(
+            leading: const Icon(Icons.rocket_launch, color: AppColors.primary),
+            title: const Text('معالج الإعداد / إكمال الإعداد'),
+            subtitle: const Text('بيانات الشركة والحسابات والإعدادات المالية'),
+            trailing: const Icon(Icons.arrow_forward),
+            onTap: () => context.go('/setup'),
+          ),
+        ),
+        const SizedBox(height: 16),
         _sectionHeader('معلومات الشركة', Icons.business),
         _fieldRow('اسم الشركة', _allSettings['company_name'] ?? '', (v) => _allSettings['company_name'] = v),
         _fieldRow('العنوان', _allSettings['company_address'] ?? '', (v) => _allSettings['company_address'] = v),
@@ -339,6 +470,21 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
               onChanged: (v) => _saveSection('ui', {'confirm_before_close': v}),
               secondary: const Icon(Icons.exit_to_app),
             ),
+            const Divider(height: 1),
+            SwitchListTile(
+              title: const Text('زر الإضافة السريعة (+)'),
+              subtitle: const Text('زر عائم كبير في الزاوية لقائمة فاتورة مبيعات/مشتريات/دفعة'),
+              value: ui['quick_add_enabled'] ?? true,
+              onChanged: (v) => _saveSection('ui', {'quick_add_enabled': v}),
+              secondary: const Icon(Icons.add_circle, color: AppColors.primary),
+            ),
+            SwitchListTile(
+              title: const Text('ودجت رصيد العميل السريع'),
+              subtitle: const Text('زر في الشريط العلوي لعرض رصيد عميل بالبحث'),
+              value: ui['customer_balance_enabled'] ?? true,
+              onChanged: (v) => _saveSection('ui', {'customer_balance_enabled': v}),
+              secondary: const Icon(Icons.account_balance_wallet, color: AppColors.primary),
+            ),
           ]),
         ),
       ],
@@ -518,6 +664,90 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
               onChanged: (v) => _saveSection('backup', {'encrypt_backup': v}),
               secondary: const Icon(Icons.enhanced_encryption),
             ),
+          ]),
+        ),
+        const SizedBox(height: 24),
+        _sectionHeader('المزامنة السحابية - Google Drive', Icons.cloud_sync),
+        AppCard(
+          padding: EdgeInsets.zero,
+          child: Column(children: [
+            if (_googleBusy) const LinearProgressIndicator(),
+            ListTile(
+              leading: Icon(
+                _googleSync['has_credentials'] == true ? Icons.cloud_done : Icons.cloud_off,
+                color: _googleSync['has_credentials'] == true ? AppColors.success : AppColors.textHint,
+              ),
+              title: const Text('حالة الاتصال'),
+              subtitle: Text(
+                _googleSync['has_credentials'] == true
+                    ? (_googleSync['auth_status'] == 'connected' ? 'متصل بـ Google Drive' : 'بانتظار التفويض')
+                    : 'لم يتم رفع بيانات الاعتماد',
+              ),
+              trailing: _googleBusy
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : null,
+            ),
+            const Divider(height: 1),
+            if (_googleSync['has_credentials'] != true)
+              ListTile(
+                leading: const Icon(Icons.upload_file),
+                title: const Text('ملف الاعتمادات (credentials.json)'),
+                subtitle: const Text('اختر ملف JSON من Google Cloud (للمطور فقط)'),
+                trailing: AppButton(
+                  label: 'رفع',
+                  icon: Icons.folder_open,
+                  onPressed: _googleBusy ? null : _pickAndUploadGoogleCredentials,
+                ),
+              )
+            else
+              const ListTile(
+                leading: Icon(Icons.verified, color: AppColors.success),
+                title: Text('ملف الاعتمادات'),
+                subtitle: Text('مضمّن مع التطبيق — جاهز لكل المستخدمين'),
+                trailing: Icon(Icons.check_circle, color: AppColors.success),
+              ),
+            SwitchListTile(
+              title: const Text('تفعيل المزامنة التلقائية'),
+              subtitle: const Text('رفع نسخة احتياطية عند كل مزامنة'),
+              value: _googleSync['sync_enabled'] == true,
+              onChanged: _googleBusy ? null : _toggleGoogleSync,
+              secondary: const Icon(Icons.sync),
+            ),
+            ListTile(
+              leading: const Icon(Icons.link),
+              title: const Text('ربط حساب Google'),
+              subtitle: Text(_googleSync['auth_status'] == 'connected' ? 'الحساب مرتبط' : 'اضغط لبدء التفويض'),
+              trailing: AppButton(
+                label: 'تفويض',
+                icon: Icons.login,
+                variant: AppButtonVariant.primary,
+                onPressed: (_googleBusy || _googleSync['has_credentials'] != true) ? null : _startGoogleAuth,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.sync_alt),
+              title: const Text('مزامنة الآن'),
+              subtitle: Text(_googleSync['last_sync_at'] != null ? 'آخر مزامنة: ${_googleSync['last_sync_at']}' : 'لم تتم مزامنة بعد'),
+              trailing: AppButton(
+                label: 'مزامنة',
+                icon: Icons.cloud_upload,
+                variant: AppButtonVariant.success,
+                onPressed: (_googleBusy || _googleSync['has_credentials'] != true) ? null : _syncNow,
+              ),
+            ),
+            if (_googleSync['auth_status'] == 'connected' || _googleSync['has_credentials'] == true)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _googleBusy ? null : _resetGoogleAuth,
+                    icon: const Icon(Icons.logout, size: 18),
+                    label: const Text('إعادة تعيين / إلغاء الربط'),
+                    style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+                  ),
+                ),
+              ),
           ]),
         ),
         const SizedBox(height: 24),

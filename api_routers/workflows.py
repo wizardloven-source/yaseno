@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from api_routers.shared import bootstrap, logger, ApiResponse, get_current_user
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["workflows"])
 
@@ -57,6 +58,7 @@ class RunMonthlyDepreciationRequest(BaseModel):
 async def create_fixed_asset(
     request: CreateFixedAssetRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("assets.create_asset"),
 ):
     try:
         from core.application.fixed_assets.commands import CreateFixedAssetCommand
@@ -133,6 +135,7 @@ async def get_fixed_asset(
 async def run_monthly_depreciation(
     request: RunMonthlyDepreciationRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("assets.run_depreciation"),
 ):
     try:
         from core.application.fixed_assets.commands import RunMonthlyDepreciationCommand
@@ -151,6 +154,7 @@ async def post_depreciation(
     asset_id: str,
     request: PostDepreciationRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("assets.post_depreciation"),
 ):
     try:
         from core.application.fixed_assets.commands import PostDepreciationCommand
@@ -169,6 +173,7 @@ async def dispose_fixed_asset(
     asset_id: str,
     request: DisposeFixedAssetRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("assets.dispose_asset"),
 ):
     try:
         from core.application.fixed_assets.commands import DisposeFixedAssetCommand
@@ -271,6 +276,7 @@ class BatchRequestsRequest(BaseModel):
 async def create_workflow(
     request: CreateWorkflowRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("workflows.create_workflow"),
 ):
     try:
         from core.application.workflow.commands import CreateWorkflowCommand
@@ -354,6 +360,7 @@ async def update_workflow(
     workflow_id: str,
     request: UpdateWorkflowRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("workflows.update_workflow"),
 ):
     try:
         from core.application.workflow.commands import UpdateWorkflowCommand
@@ -378,6 +385,7 @@ async def update_workflow(
 async def activate_workflow(
     workflow_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("workflows.activate_workflow"),
 ):
     try:
         from core.application.workflow.commands import ActivateWorkflowCommand
@@ -395,6 +403,7 @@ async def activate_workflow(
 async def deactivate_workflow(
     workflow_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("workflows.deactivate_workflow"),
 ):
     try:
         from core.application.workflow.commands import DeactivateWorkflowCommand
@@ -412,6 +421,7 @@ async def deactivate_workflow(
 async def delete_workflow(
     workflow_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("workflows.delete_workflow"),
 ):
     try:
         from core.application.workflow.commands import DeleteWorkflowCommand
@@ -428,6 +438,7 @@ async def delete_workflow(
 async def create_approval_request(
     request: CreateApprovalRequestRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("approvals.create_request"),
 ):
     try:
         from core.application.workflow.commands import CreateApprovalRequestCommand
@@ -491,6 +502,7 @@ async def get_request_statistics(
 async def batch_approve_requests(
     request: BatchRequestsRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("approvals.batch_approve"),
 ):
     try:
         from core.application.workflow.commands import BatchApproveRequestsCommand
@@ -508,6 +520,7 @@ async def batch_approve_requests(
 async def batch_reject_requests(
     request: BatchRequestsRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("approvals.batch_reject"),
 ):
     try:
         from core.application.workflow.commands import BatchRejectRequestsCommand
@@ -543,6 +556,7 @@ async def get_approval_request(
 async def submit_request(
     request_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("approvals.submit_request"),
 ):
     try:
         from core.application.workflow.commands import SubmitRequestCommand
@@ -561,6 +575,7 @@ async def approve_request(
     request_id: str,
     request: ApproveRequestRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("approvals.approve_request"),
 ):
     try:
         from core.application.workflow.commands import ApproveRequestCommand
@@ -583,6 +598,7 @@ async def reject_request(
     request_id: str,
     request: RejectRequestRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("approvals.reject_request"),
 ):
     try:
         from core.application.workflow.commands import RejectRequestCommand
@@ -605,6 +621,7 @@ async def cancel_request(
     request_id: str,
     request: ActionRequestRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("approvals.cancel_request"),
 ):
     try:
         from core.application.workflow.commands import CancelRequestCommand
@@ -623,6 +640,7 @@ async def escalate_request(
     request_id: str,
     request: ActionRequestRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("approvals.escalate_request"),
 ):
     try:
         from core.application.workflow.commands import EscalateRequestCommand
@@ -641,6 +659,7 @@ async def reassign_request(
     request_id: str,
     request: ReassignRequestRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("approvals.reassign_request"),
 ):
     try:
         from core.application.workflow.commands import ReassignRequestCommand

@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:ya_seen_erp_flutter/routes/app_router.dart';
 import 'package:ya_seen_erp_flutter/services/api_client.dart';
+import 'package:ya_seen_erp_flutter/services/onboarding_service.dart';
 import 'package:ya_seen_erp_flutter/presentation/providers/auth_provider.dart';
 import 'package:ya_seen_erp_flutter/presentation/providers/accounting_provider.dart';
 import 'package:ya_seen_erp_flutter/presentation/providers/funds_provider.dart';
@@ -16,11 +17,6 @@ import 'utils/error_logger.dart';
 void _handleError(Object error, StackTrace stack) {
   ErrorLogger.log('UncaughtError', error, stack);
 }
-
-FlutterErrorDetails _lastError = FlutterErrorDetails(
-  exception: 'no error yet',
-  library: 'main',
-);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +41,7 @@ Future<void> main() async {
   );
   runZonedGuarded(() async {
     await ApiClient().init();
+    await OnboardingService.instance.load();
     final authProvider = AuthProvider();
     final themeProvider = ThemeProvider();
     await themeProvider.load();

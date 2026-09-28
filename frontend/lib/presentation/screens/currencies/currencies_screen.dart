@@ -58,7 +58,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
       String? baseCode;
       try {
         final baseRes = await _api.get('currency/base');
-        baseCode = baseRes is Map ? baseRes['code'] as String? : null;
+        baseCode = baseRes['code'] as String?;
       } catch (_) {}
 
       setState(() {
@@ -157,12 +157,15 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
     }
 
     try {
-      final response = id != null
+      id != null
           ? await _api.put('currency/$id', data: data)
           : await _api.post('currency', data: data);
+      if (!dialogContext.mounted) return;
       Navigator.pop(dialogContext);
+      if (!mounted) return;
       _loadData();
     } catch (e) {
+      if (!mounted) return;
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
@@ -197,7 +200,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
     );
     if (confirmed != true) return;
     try {
-      final res = await _api.delete('currency/$id');
+      await _api.delete('currency/$id');
       _loadData();
     } catch (e) {
       if (mounted) {
@@ -322,11 +325,14 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
                   if (res['success'] == false) {
                     throw Exception(res['message'] ?? 'فشل حفظ سعر الصرف');
                   }
+                  if (!ctx.mounted) return;
                   Navigator.pop(ctx);
+                  if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('تم حفظ سعر الصرف')),
                   );
                 } catch (e) {
+                  if (!mounted) return;
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text(ErrorUtils.sanitize(e))));

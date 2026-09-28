@@ -7,12 +7,33 @@ from decimal import Decimal
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 
 from api_routers.shared import bootstrap, logger, ApiResponse, get_current_user
+from core.application.security.authorization import get_current_user_context
 
 router = APIRouter(prefix="", tags=["projects"])
+
+
+# =============================================================================
+# PERMISSION HELPER
+# =============================================================================
+
+def _require(permission: str) -> None:
+    """Fail-CLOSED permission gate for mutating project routes.
+
+    SECURITY (P0-04): these routes previously had no permission check at all.
+
+    NOTE: this is fail-CLOSED ("if not (_ctx and ...)"), which DENIES the
+    request when no UserContext was populated. The fail-OPEN form
+    ("if _ctx and not ...") short-circuits on a None context and lets the
+    request through; it has been removed from all routers and is enforced by
+    core/tests/security/test_phase1_authorization_guard.py.
+    """
+    _ctx = get_current_user_context()
+    if not (_ctx and _ctx.has_permission(permission)):
+        raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
 
 
 # =============================================================================
@@ -82,6 +103,7 @@ async def create_project(
     request: CreateProjectRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    _require("projects.create_project")
     try:
         from core.application.projects.commands import CreateProjectCommand
         from fastapi.encoders import jsonable_encoder
@@ -172,6 +194,7 @@ async def update_project(
     request: UpdateProjectRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    _require("projects.update_project")
     try:
         from core.application.projects.commands import UpdateProjectCommand
         from fastapi.encoders import jsonable_encoder
@@ -202,6 +225,7 @@ async def delete_project(
     project_id: str,
     current_user: dict = Depends(get_current_user),
 ):
+    _require("projects.delete_project")
     try:
         from core.application.projects.commands import DeleteProjectCommand
         from fastapi.encoders import jsonable_encoder
@@ -220,6 +244,7 @@ async def change_project_status(
     request: ChangeProjectStatusRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    _require("projects.change_status")
     try:
         from core.application.projects.commands import ChangeProjectStatusCommand
         from fastapi.encoders import jsonable_encoder
@@ -239,6 +264,7 @@ async def record_project_expense(
     request: RecordExpenseRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    _require("projects.record_expense")
     try:
         from core.application.projects.commands import RecordProjectExpenseCommand
         from fastapi.encoders import jsonable_encoder
@@ -258,6 +284,7 @@ async def set_project_budget(
     request: SetBudgetRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    _require("projects.set_budget")
     try:
         from core.application.projects.commands import SetProjectBudgetCommand
         from fastapi.encoders import jsonable_encoder

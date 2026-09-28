@@ -13,9 +13,8 @@ class _SidebarItem {
   final IconData icon;
   final String label;
   final String route;
-  final List<String>? permission;
 
-  const _SidebarItem(this.icon, this.label, this.route, [this.permission]);
+  const _SidebarItem(this.icon, this.label, this.route);
 }
 
 class SidebarWidget extends StatelessWidget {
@@ -131,13 +130,13 @@ class SidebarWidget extends StatelessWidget {
                       children: [
                         Consumer<AuthProvider>(
                           builder: (context, auth, _) => Text(
-                            auth?.username ?? 'مدير النظام',
+                            auth.username ?? 'مدير النظام',
                             style: AppTextStyles.labelLarge,
                           ),
                         ),
                         Consumer<AuthProvider>(
                           builder: (context, auth, _) => Text(
-                            auth?.user?['email'] ?? '',
+                            auth.user?['email'] ?? '',
                             style: AppTextStyles.bodySmall.copyWith(
                               color: AppColors.sidebarIcon,
                             ),

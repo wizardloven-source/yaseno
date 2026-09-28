@@ -58,6 +58,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     if (apiClient.isAuthenticated && mounted) {
       final user = await apiClient.getCurrentUser();
       if (user != null && mounted) {
+        // قبل الانتقال للرئيسية: الصلاحيات تحدّد أي أزرار تظهر.
+        // الفشل لا يمنع الدخول -- canPerform يبقي كل شيء ظاهراً.
+        await apiClient.loadMyPermissions();
+        if (!mounted) return;
         context.read<AuthProvider>().setUser(user);
         context.go('/');
       }
@@ -77,6 +81,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       );
 
       if (mounted) {
+        // الصلاحيات تحدّد أي أزرار تظهر في التطبيق كله.
+        // الفشل لا يمنع الدخول -- canPerform يبقي كل شيء ظاهراً.
+        await ApiClient().loadMyPermissions();
+        if (!mounted) return;
         context.read<AuthProvider>().setUser(result['user']);
         
         ScaffoldMessenger.of(context).showSnackBar(

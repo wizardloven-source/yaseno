@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:ya_seen_erp_flutter/services/api_service.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
@@ -26,16 +25,6 @@ class _AssetsScreenState extends State<AssetsScreen> {
   bool _includeInactive = false;
   int _page = 1;
   int _totalPages = 1;
-
-  static const List<String> _assetTypes = [
-    'أثاث ومفروشات',
-    'أجهزة ومعدات',
-    'مركبات',
-    'عقارات',
-    'أجهزة كمبيوتر',
-    'أدوات',
-    'أخرى',
-  ];
 
   static const List<String> _depreciationMethods = [
     'straight_line',
@@ -124,7 +113,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
     String? selectedDepMethod = 'straight_line';
     DateTime acquisitionDate = DateTime.now();
 
-    final result = await showModalBottomSheet<bool>(
+    await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(

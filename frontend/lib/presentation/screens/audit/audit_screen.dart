@@ -26,7 +26,6 @@ class _AuditScreenState extends State<AuditScreen> {
   String? _error;
   int _currentPage = 1;
   bool _hasMore = true;
-  int _totalCount = 0;
 
   String? _filterEntityType;
   String? _filterAction;
@@ -109,7 +108,6 @@ class _AuditScreenState extends State<AuditScreen> {
       final response = await _api.get('audit', queryParameters: params);
       final data = response['data'] ?? response;
       final items = (data is Map ? data['items'] : data) ?? [];
-      final total = data is Map ? (data['total'] ?? 0) : 0;
 
       setState(() {
         final newItems = (items as List).cast<Map<String, dynamic>>();
@@ -118,7 +116,6 @@ class _AuditScreenState extends State<AuditScreen> {
         } else {
           _logs.addAll(newItems);
         }
-        _totalCount = total is int ? total : (total as num).toInt();
         _hasMore = newItems.length >= 50;
         _currentPage++;
         _isLoading = false;

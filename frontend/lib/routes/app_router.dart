@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:ya_seen_erp_flutter/services/api_client.dart';
+import 'package:ya_seen_erp_flutter/services/onboarding_service.dart';
 import 'package:ya_seen_erp_flutter/presentation/providers/auth_provider.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/auth/splash_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/auth/login_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/setup/onboarding_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/setup/setup_tour_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/dashboard/dashboard_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/customers/customer_statement_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/suppliers/supplier_statement_screen.dart';
@@ -167,9 +170,17 @@ class AppRouter {
       if (!isLoggedIn && !isLoginRoute) return '/login';
       if (isLoggedIn && isLoginRoute) return '/';
 
+      // معالج البداية: إجبار إتمام الإعداد (أو تخطيه) قبل دخول التطبيق
+      if (isLoggedIn &&
+          location != '/setup' &&
+          location != '/setup/tour' &&
+          OnboardingService.instance.requiresSetup) {
+        return '/setup';
+      }
+
       // §2.3 حماية الوصول للأقسام المتقدمة حسب الصلاحيات
       final auth = context.read<AuthProvider>();
-      if (isLoggedIn && _requiresPermission(location) != null && auth != null) {
+      if (isLoggedIn && _requiresPermission(location) != null) {
         final required = _requiresPermission(location)!;
         final allowed = auth.isSuperAdmin ||
             auth.hasPermission('manage_users') ||
@@ -195,6 +206,20 @@ class AppRouter {
         path: '/login',
         name: 'login',
         builder: (context, state) => const LoginScreen(),
+      ),
+
+      // ============================================================
+      // معالج البداية والجولة التعريفية - بدون sidebar (شاشة كاملة)
+      // ============================================================
+      GoRoute(
+        path: '/setup',
+        name: 'setup',
+        builder: (context, state) => const OnboardingScreen(),
+      ),
+      GoRoute(
+        path: '/setup/tour',
+        name: 'setup_tour',
+        builder: (context, state) => const SetupTourScreen(),
       ),
 
       // ============================================================

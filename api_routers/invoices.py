@@ -15,6 +15,7 @@ from api_routers.shared import (
     ReturnInvoiceRequest, get_current_user,
 )
 from core.application.security.authorization import get_current_user_context
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["invoices"])
 
@@ -56,7 +57,7 @@ async def list_invoices(
 @router.post("/api/invoices", response_model=ApiResponse, status_code=HTTP_201_CREATED)
 async def create_invoice(request: CreateInvoiceRequest, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("invoicing.create_invoice"):
+    if not (_ctx and _ctx.has_permission("invoicing.create_invoice")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.application.invoicing.commands import CreateInvoiceCommand, AddInvoiceLineCommand
@@ -153,7 +154,7 @@ async def get_invoice(invoice_id: str, current_user: dict = Depends(get_current_
 @router.post("/api/invoices/{invoice_id}/post", response_model=ApiResponse)
 async def post_invoice(invoice_id: str, request: PostInvoiceRequest = None, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("invoicing.post_invoice"):
+    if not (_ctx and _ctx.has_permission("invoicing.post_invoice")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.application.invoicing.commands import PostInvoiceCommand
@@ -202,7 +203,7 @@ async def post_invoice(invoice_id: str, request: PostInvoiceRequest = None, curr
 
 
 @router.post("/api/invoices/{invoice_id}/lines", response_model=ApiResponse, status_code=HTTP_201_CREATED)
-async def add_invoice_line(invoice_id: str, request: InvoiceLineRequest, current_user: dict = Depends(get_current_user)):
+async def add_invoice_line(invoice_id: str, request: InvoiceLineRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("invoicing.edit_invoice")):
     try:
         from core.application.invoicing.commands import AddInvoiceLineCommand
         command_bus = bootstrap.container.resolve("command_bus")
@@ -223,7 +224,7 @@ async def add_invoice_line(invoice_id: str, request: InvoiceLineRequest, current
 
 
 @router.patch("/api/invoices/{invoice_id}/lines/{line_id}", response_model=ApiResponse)
-async def update_invoice_line(invoice_id: str, line_id: str, request: InvoiceLineRequest, current_user: dict = Depends(get_current_user)):
+async def update_invoice_line(invoice_id: str, line_id: str, request: InvoiceLineRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("invoicing.edit_invoice")):
     try:
         from core.application.invoicing.commands import UpdateInvoiceLineCommand
         command_bus = bootstrap.container.resolve("command_bus")
@@ -242,7 +243,7 @@ async def update_invoice_line(invoice_id: str, line_id: str, request: InvoiceLin
 
 
 @router.delete("/api/invoices/{invoice_id}/lines/{line_id}", response_model=ApiResponse)
-async def remove_invoice_line(invoice_id: str, line_id: str, current_user: dict = Depends(get_current_user)):
+async def remove_invoice_line(invoice_id: str, line_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("invoicing.edit_invoice")):
     try:
         from core.application.invoicing.commands import RemoveInvoiceLineCommand
         command_bus = bootstrap.container.resolve("command_bus")
@@ -257,7 +258,7 @@ async def remove_invoice_line(invoice_id: str, line_id: str, current_user: dict 
 @router.post("/api/invoices/{invoice_id}/cancel", response_model=ApiResponse)
 async def cancel_invoice(invoice_id: str, request: CancelInvoiceRequest = None, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("invoicing.cancel_invoice"):
+    if not (_ctx and _ctx.has_permission("invoicing.cancel_invoice")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.application.invoicing.commands import CancelInvoiceCommand
@@ -276,7 +277,7 @@ async def cancel_invoice(invoice_id: str, request: CancelInvoiceRequest = None, 
 
 
 @router.post("/api/invoices/{invoice_id}/return", response_model=ApiResponse, status_code=HTTP_201_CREATED)
-async def return_invoice(invoice_id: str, request: ReturnInvoiceRequest, current_user: dict = Depends(get_current_user)):
+async def return_invoice(invoice_id: str, request: ReturnInvoiceRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("invoicing.return_invoice")):
     try:
         from core.application.invoicing.commands import ReturnInvoiceCommand
         command_bus = bootstrap.container.resolve("command_bus")

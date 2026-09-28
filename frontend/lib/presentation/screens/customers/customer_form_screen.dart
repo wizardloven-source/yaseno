@@ -196,6 +196,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
         throw Exception('فشل في حفظ البيانات');
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(ErrorUtils.sanitize(e))),
       );

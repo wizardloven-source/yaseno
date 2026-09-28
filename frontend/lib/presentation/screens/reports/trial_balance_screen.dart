@@ -114,10 +114,12 @@ class _TrialBalanceReportScreenState extends State<TrialBalanceReportScreen> {
               try {
                 await _api.get('reports/trial-balance',
                     queryParameters: _queryParams(format: 'pdf'));
+                if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('تم تصدير الميزان بنجاح'), backgroundColor: AppColors.success),
                 );
               } catch (e) {
+                if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
               }
             },

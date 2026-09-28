@@ -13,8 +13,22 @@ from pydantic import BaseModel
 from api_routers.shared import (
     bootstrap, logger, ApiResponse, get_current_user,
 )
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["inventory"])
+
+
+def _to_uuid(value: str):
+    """Coerce a path string to UUID, or return None when it is not a valid UUID.
+
+    SECURITY (P0-07): returns None rather than raising so a malformed id is
+    handled as "not found" by the caller instead of surfacing a 500.
+    """
+    from uuid import UUID
+    try:
+        return UUID(str(value))
+    except (ValueError, AttributeError, TypeError):
+        return None
 
 
 # =============================================================================
@@ -94,6 +108,11 @@ class ConsumeBatchRequest(BaseModel):
     quantity: Decimal
     reference_type: str
     reference_id: str
+    # SECURITY (P0-07): optional entity binding. When supplied, the batch is
+    # verified to belong to this entity before any stock is consumed, so a
+    # caller cannot consume a batch belonging to a different item.
+    entity_type: Optional[str] = None
+    entity_id: Optional[str] = None
 
 
 class StockTransferRequest(BaseModel):
@@ -114,6 +133,7 @@ class StockTransferRequest(BaseModel):
 async def create_stock_movement(
     request: StockMovementRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("inventory.create_movement"),
 ):
     try:
         from core.application.inventory.commands import CreateStockMovementCommand
@@ -146,6 +166,7 @@ async def create_stock_movement(
 async def create_purchase_movement(
     request: PurchaseMovementRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("inventory.create_movement"),
 ):
     try:
         from core.application.inventory.commands import CreatePurchaseMovementCommand
@@ -176,6 +197,7 @@ async def create_purchase_movement(
 async def create_sale_movement(
     request: SaleMovementRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("inventory.create_movement"),
 ):
     try:
         from core.application.inventory.commands import CreateSaleMovementCommand
@@ -205,6 +227,7 @@ async def create_sale_movement(
 async def create_adjustment_movement(
     request: AdjustmentMovementRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("inventory.create_movement"),
 ):
     try:
         from core.application.inventory.commands import CreateAdjustmentMovementCommand
@@ -333,6 +356,7 @@ async def get_low_stock(
 async def create_stock_batch(
     request: StockBatchRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("inventory.create_batch"),
 ):
     try:
         from core.application.inventory.commands import CreateStockBatchCommand
@@ -363,7 +387,40 @@ async def consume_stock_batch(
     batch_id: str,
     request: ConsumeBatchRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("inventory.consume_batch"),
 ):
+    # SECURITY (P0-07, single-tenant reclassification): this system is
+    # SINGLE-TENANT (see docs/SINGLE_TENANT_DESIGN.md), so this is NOT a
+    # cross-tenant leak. The real defect was an UNVALIDATED FOREIGN KEY: the
+    # route accepted any batch_id without confirming the batch exists, so a
+    # caller could pass a non-existent or already-foreign batch id straight to
+    # the command bus.
+    #
+    # We now resolve the batch and verify it exists. A missing batch returns the
+    # same generic "not found" ApiResponse as a batch that exists but belongs to
+    # a different entity, so the endpoint never confirms that some other
+    # resource exists. (Note: this returns success=False with HTTP 200, matching
+    # the error convention used throughout this router, rather than a 404.)
+    #
+    # This is a read-only validation inside its own short-lived session; the
+    # consume command below opens its own Unit of Work, so no transaction
+    # boundary is changed.
+    with bootstrap.uow() as uow:
+        from core.infrastructure.db.models.inventory_models import StockBatchModel
+        from sqlalchemy import select
+        batch = uow.session.execute(
+            select(StockBatchModel).where(StockBatchModel.id == _to_uuid(batch_id))
+        ).scalar_one_or_none()
+
+        if batch is None:
+            return ApiResponse(success=False, message="الدفعة غير موجودة")
+
+        if request.entity_id is not None and str(batch.entity_id) != str(request.entity_id):
+            return ApiResponse(success=False, message="الدفعة غير موجودة")
+
+        if request.entity_type is not None and str(batch.entity_type) != str(request.entity_type):
+            return ApiResponse(success=False, message="الدفعة غير موجودة")
+
     try:
         from core.application.inventory.commands import ConsumeStockBatchCommand
         from fastapi.encoders import jsonable_encoder
@@ -386,6 +443,7 @@ async def consume_stock_batch(
 async def create_stock_transfer(
     request: StockTransferRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("inventory.create_transfer"),
 ):
     try:
         from core.application.inventory.commands import CreateStockTransferCommand
@@ -416,6 +474,7 @@ async def create_stock_transfer(
 async def complete_stock_transfer(
     transfer_id: str,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("inventory.complete_transfer"),
 ):
     try:
         from core.application.inventory.commands import CompleteStockTransferCommand

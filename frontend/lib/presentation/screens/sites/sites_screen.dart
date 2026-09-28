@@ -254,6 +254,7 @@ class _SitesScreenState extends State<SitesScreen> {
       } else {
         data['code'] = _codeController.text.trim();
         if ((data['code'] ?? '').toString().isEmpty) {
+          if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('الرمز مطلوب')),
           );
@@ -261,6 +262,7 @@ class _SitesScreenState extends State<SitesScreen> {
         }
         await _api.post('sites', data: data);
       }
+      if (!dialogContext.mounted) return;
       Navigator.pop(dialogContext);
       if (_searchText.isNotEmpty) {
         _search(_searchText);
@@ -509,8 +511,8 @@ class _SitesScreenState extends State<SitesScreen> {
                       site['is_default'] == true;
                   final isActive = site['is_active'] == true;
                   final type = site['site_type'] ?? site['type'] ?? 'branch';
-                  final city = site['city'] ?? '';
-                  final street = site['street'] ?? '';
+                  final city = (site['city'] ?? '').toString();
+                  final street = (site['street'] ?? '').toString();
                   return Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     color: isActive ? null : AppColors.surfaceVariant,
@@ -563,9 +565,9 @@ class _SitesScreenState extends State<SitesScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('الرمز: ${site['code'] ?? ''} · النوع: ${_typeLabel(type)}'),
-                          if ((street as String).isNotEmpty ||
-                              (city as String).isNotEmpty)
-                            Text('العنوان: $street${(street as String).isNotEmpty && (city as String).isNotEmpty ? ' - ' : ''}$city'),
+                          if (street.isNotEmpty ||
+                              city.isNotEmpty)
+                            Text('العنوان: $street${street.isNotEmpty && city.isNotEmpty ? ' - ' : ''}$city'),
                         ],
                       ),
                       trailing: PopupMenuButton(

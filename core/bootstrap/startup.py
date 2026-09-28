@@ -380,8 +380,30 @@ class Bootstrap:
                         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     )
                 """))
-                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_erh_from_to ON exchange_rate_history (from_currency_code, to_currency_code)"))
-                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_erh_created ON exchange_rate_history (created_at)"))
+                # جدول exchange_rate_history الموجود في قواعد البيانات المنشأة
+                # يستخدم أسماء أعمدة مختلفة تماماً (from_currency, buy_rate,
+                # mid_rate, provider...) عن هذه الـDDL المتقادمة أعلاه.
+                # وCREATE TABLE IF NOT EXISTS لا يُرحّل جدولاً قائماً: ينجح
+                # بلا أثر، ثم يفشل الفهرس أدناه على عمود غير موجود.
+                #
+                # أثر ذلك لم يكن التحذير الظاهر فقط: أول استثناء يوقف بقية
+                # الكتلة، ومنها إعادة session_replication_role إلى 'origin'
+                # (السطر 410)، أي أن اتصالاً يعود للمجموعة قد يبقى بقيود
+                # المفاتيح الخارجية مُعطَّلة بصمت.
+                #
+                # نتحقق من الأعمدة قبل إنشاء الفهارس. قرار حذف الـDDL
+                # المتقادمة أو ترحيل الجدول يعود لمالك وحدة العملة.
+                erh_cols = {
+                    row[0]
+                    for row in conn.execute(text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'exchange_rate_history'"
+                    )).fetchall()
+                }
+                if {"from_currency_code", "to_currency_code"} <= erh_cols:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_erh_from_to ON exchange_rate_history (from_currency_code, to_currency_code)"))
+                if "created_at" in erh_cols:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_erh_created ON exchange_rate_history (created_at)"))
                 
                 iqd_rates = '[{"from_currency":"IQD","to_currency":"USD","rate":0.00076},{"from_currency":"IQD","to_currency":"EUR","rate":0.00070}]'
                 usd_rates = '[{"from_currency":"USD","to_currency":"IQD","rate":1310.00},{"from_currency":"USD","to_currency":"EUR","rate":0.92}]'

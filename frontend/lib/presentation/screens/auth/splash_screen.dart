@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../services/api_client.dart';
+import '../../../services/onboarding_service.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 
@@ -42,7 +43,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     final autoLogin = ApiClient().isAuthenticated;
     if (autoLogin) {
-      context.go('/');
+      context.go(OnboardingService.instance.requiresSetup ? '/setup' : '/');
     } else {
       context.go('/login');
     }

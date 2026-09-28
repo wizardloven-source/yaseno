@@ -77,7 +77,6 @@ class _StockTabState extends State<_StockTab> {
   String? _error;
   String _searchText = '';
   bool _lowStockOnly = false;
-  Map<String, dynamic>? _valuation;
 
   @override
   void initState() {
@@ -283,11 +282,14 @@ class _StockTabState extends State<_StockTab> {
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('الكمية: ${item['quantity'] ?? item['stock_quantity'] ?? 0}'),
+                    Text('الكمية: ${item['quantity'] ?? item['stock_quantity'] ?? 0}',
+                        style: AppTextStyles.bodySmall.copyWith(color: AppColors.textPrimary)),
                     if (item['unit_cost'] != null)
-                      Text('تكلفة الوحدة: ${item['unit_cost']}'),
+                      Text('تكلفة الوحدة: ${item['unit_cost']}',
+                          style: AppTextStyles.bodySmall.copyWith(color: AppColors.textPrimary)),
                     if (item['location'] != null)
-                      Text('الموقع: ${item['location']}'),
+                      Text('الموقع: ${item['location']}',
+                          style: AppTextStyles.bodySmall.copyWith(color: AppColors.textPrimary)),
                   ],
                 ),
                 trailing: PopupMenuButton(
@@ -406,7 +408,7 @@ class _StockTabState extends State<_StockTab> {
     DateTime? productionDate;
     DateTime? expiryDate;
 
-    final result = await showModalBottomSheet<bool>(
+    await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
@@ -578,6 +580,7 @@ class _StockTabState extends State<_StockTab> {
               '${expiryDate.year}-${expiryDate.month.toString().padLeft(2, '0')}-${expiryDate.day.toString().padLeft(2, '0')}',
         if (location != null) 'location': location,
       });
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('تم إضافة الدفعة بنجاح'),
@@ -586,6 +589,7 @@ class _StockTabState extends State<_StockTab> {
       );
       _loadStock();
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger),
       );
@@ -669,6 +673,7 @@ class _StockTabState extends State<_StockTab> {
                                 'reference_type': 'manual',
                                 'reference_id': '',
                               });
+                          if (!mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('تم استهلاك الدفعة بنجاح'),
@@ -677,6 +682,7 @@ class _StockTabState extends State<_StockTab> {
                           );
                           _loadStock();
                         } catch (e) {
+                          if (!mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(ErrorUtils.sanitize(e)),
@@ -976,6 +982,7 @@ class _MovementsTabState extends State<_MovementsTab>
                   if (_movSerialCtrl.text.isNotEmpty) 'serial_number': _movSerialCtrl.text,
                   if (_movLocationCtrl.text.isNotEmpty) 'location': _movLocationCtrl.text,
                 });
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('تم إنشاء الحركة بنجاح'),
@@ -984,6 +991,7 @@ class _MovementsTabState extends State<_MovementsTab>
                 );
                 _loadRecentMovements();
               } catch (e) {
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(ErrorUtils.sanitize(e)),
@@ -1114,6 +1122,7 @@ class _MovementsTabState extends State<_MovementsTab>
                   'new_quantity': int.tryParse(_adjNewQtyCtrl.text) ?? 0,
                   'reason': _adjReasonCtrl.text,
                 });
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('تم تعديل المخزون بنجاح'),
@@ -1122,6 +1131,7 @@ class _MovementsTabState extends State<_MovementsTab>
                 );
                 _loadRecentMovements();
               } catch (e) {
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(ErrorUtils.sanitize(e)),
@@ -1250,7 +1260,7 @@ class _TransfersTabState extends State<_TransfersTab> {
     String? batchNumber,
   }) async {
     try {
-      final response = await _api.post('inventory/transfers', data: {
+      await _api.post('inventory/transfers', data: {
         'entity_type': entityType,
         'entity_id': entityId,
         'quantity': quantity,
@@ -1259,8 +1269,6 @@ class _TransfersTabState extends State<_TransfersTab> {
         'to_location': toLocation,
         if (batchNumber != null) 'batch_number': batchNumber,
       });
-      final transferData = response['data'] ?? response;
-      final transferId = transferData['id'] ?? transferData['transfer_id'];
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1584,7 +1592,7 @@ class _TransfersTabState extends State<_TransfersTab> {
 
 
 class _ReportsTab extends StatefulWidget {
-  const _ReportsTab({super.key});
+  const _ReportsTab();
 
   @override
   State<_ReportsTab> createState() => _ReportsTabState();

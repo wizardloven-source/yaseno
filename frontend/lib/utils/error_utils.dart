@@ -2,8 +2,36 @@ import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 
 class ErrorUtils {
+  /// رسالة موحّدة تُعرض عند رفض الخادم الطلب لغياب الصلاحية (403).
+  ///
+  /// تُقرأ قبل أي استخراج لـ detail من الخادم، عمداً: كانت 403 تمرّ إلى
+  /// استخراج `detail` أولاً، فيظهر نص الخادم الحرفي للمستخدم. وكان نص
+  /// الخادم يختلف حسب نمط الحارس المستخدم في المسار (بعضها يسرّب رمز
+  /// الصلاحية الداخلي). الآن الرسالة واحدة مهما كان المسار.
+  static const String permissionDeniedMessage =
+      'ليس لديك صلاحية للقيام بهذا الإجراء. راجع مدير النظام لمنحك الصلاحية.';
+
+  /// هل هذا الخطأ رفض صلاحية (403)؟
+  ///
+  /// يراعي أن بعض الشاشات تمرّر `e.toString()` (نص) بدل الاستثناء نفسه،
+  /// وفي هذه الحالة لا توجد حالة HTTP، فيُكتشف 403 من النص.
+  static bool isPermissionDenied(dynamic error) {
+    if (error is DioException) {
+      if (error.response?.statusCode == 403) return true;
+      if (error.error is DioException) {
+        return (error.error as DioException).response?.statusCode == 403;
+      }
+    }
+    if (error is int) return error == 403;
+    final text = error?.toString() ?? '';
+    return text.contains('403') || text.contains('Forbidden');
+  }
+
   /// Sanitizes raw exception messages into user-friendly Arabic messages
   static String sanitize(dynamic error) {
+    // 403 أولاً: لا نريد أن يمرر إلى استخراج detail من الخادم.
+    if (isPermissionDenied(error)) return permissionDeniedMessage;
+
     // If it's a DioException carrying a server response, prefer the server's
     // detail message (e.g. "كلمة المرور يجب ألا تقل عن 10 أحرف").
     final serverDetail = _serverDetailFromDio(error);
@@ -86,12 +114,18 @@ class ErrorUtils {
   }
 
   /// Shows a sanitized error in a SnackBar
+  ///
+  /// Permission failures get amber styling rather than red: a 403 is not a
+  /// crash, and after the Phase 1 hardening almost every action a user tries
+  /// can legitimately return one. Red styling made it read as "the app is
+  /// broken" rather than "ask your administrator for the permission".
   static void showErrorSnackBar(BuildContext context, dynamic error) {
+    final denied = isPermissionDenied(error);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(sanitize(error)),
-        backgroundColor: Colors.red.shade700,
-        duration: const Duration(seconds: 4),
+        backgroundColor: denied ? Colors.amber.shade800 : Colors.red.shade700,
+        duration: Duration(seconds: denied ? 5 : 4),
       ),
     );
   }

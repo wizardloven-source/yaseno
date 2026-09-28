@@ -47,9 +47,6 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
   };
   final List<String> _countries = ['LB', 'US', 'UK', 'FR', 'AE', 'SA', 'CN', 'IN'];
   
-  final Map<String, String> _statusLabels = {
-    'active': 'نشط', 'inactive': 'غير نشط', 'suspended': 'معلّق', 'blocked': 'محظور',
-  };
   final List<String> _statuses = ['active', 'inactive', 'suspended', 'blocked'];
 
   @override

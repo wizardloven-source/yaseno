@@ -7,7 +7,12 @@ from pydantic import BaseModel, Field
 
 from api_routers.shared import bootstrap, logger, ApiResponse, CreateFundRequest, FundTransactionRequest, get_current_user
 from api_routers.shared.dependencies import filter_fields
+# مطلوب لـrequire_permission المستخدَم في حرّاسات المسارات.
+# بدونه يفشل استيراد الوحدة بـNameError ولا يقلع التطبيق أصلاً.
+from api_routers.shared.auth_deps import require_permission
 from core.application.security.authorization import get_current_user_context
+# مطلوب لـrequire_permission المستخدَم في حرّاسات المسارات.
+# بدونه يفشل استيراد الوحدة بـNameError ولا يقلع التطبيق أصلاً.
 
 router = APIRouter(prefix="", tags=["funds"])
 
@@ -64,7 +69,7 @@ async def list_funds(
 @router.post("/api/funds", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
 async def create_fund(request: CreateFundRequest, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("funds.create_fund"):
+    if not (_ctx and _ctx.has_permission("funds.create_fund")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.domain.funds.entities import Fund
@@ -96,6 +101,19 @@ async def deposit_to_fund(
     request: FundTransactionRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    # SECURITY (P0-03): deposit moves money and previously had NO permission
+    # check. Uses "funds.deposit", which already exists in the seed catalogue
+    # (core/bootstrap/seed.py).
+    #
+    # NOTE: this is fail-CLOSED ("if not (_ctx and ...)"). A missing
+    # UserContext is therefore DENIED rather than allowed through, which is
+    # the correct behaviour: `if _ctx and not ...` short-circuits on a None
+    # context and lets the request succeed. This form is now used
+    # consistently across all routers (enforced by
+    # core/tests/security/test_phase1_authorization_guard.py).
+    _ctx = get_current_user_context()
+    if not (_ctx and _ctx.has_permission("funds.deposit")):
+        raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.application.funds.commands import DepositToFundCommand
         from core.domain.funds.value_objects import FundId
@@ -124,6 +142,15 @@ async def withdraw_from_fund(
     request: FundTransactionRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    # SECURITY (P0-03): withdraw moves money and previously had NO permission
+    # check. Uses "funds.withdraw", which already exists in the seed catalogue
+    # (core/bootstrap/seed.py).
+    #
+    # NOTE: fail-CLOSED. A missing UserContext is denied. See the note in
+    # deposit_to_fund.
+    _ctx = get_current_user_context()
+    if not (_ctx and _ctx.has_permission("funds.withdraw")):
+        raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.application.funds.commands import WithdrawFromFundCommand
         from core.domain.funds.value_objects import FundId
@@ -171,7 +198,7 @@ async def get_fund(fund_id: str, current_user: dict = Depends(get_current_user))
 
 
 @router.get("/api/funds/{fund_id}/balance", response_model=ApiResponse)
-async def get_fund_balance(fund_id: str, current_user: dict = Depends(get_current_user)):
+async def get_fund_balance(fund_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("funds.view_fund")):
     try:
         from core.domain.funds.value_objects import FundId
         with bootstrap.uow() as uow:
@@ -193,7 +220,7 @@ async def get_fund_balance(fund_id: str, current_user: dict = Depends(get_curren
 @router.post("/api/funds/transfer", response_model=ApiResponse)
 async def transfer_funds(request: TransferFundsRequest, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("funds.transfer"):
+    if not (_ctx and _ctx.has_permission("funds.transfer")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.application.funds.commands import TransferBetweenFundsCommand
@@ -268,7 +295,7 @@ async def get_fund_movements(
 @router.put("/api/funds/{fund_id}", response_model=ApiResponse)
 async def update_fund(fund_id: str, request: dict, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("funds.update_fund"):
+    if not (_ctx and _ctx.has_permission("funds.update_fund")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         data = filter_fields(request, [
@@ -297,7 +324,7 @@ async def update_fund(fund_id: str, request: dict, current_user: dict = Depends(
 @router.delete("/api/funds/{fund_id}", response_model=ApiResponse)
 async def delete_fund(fund_id: str, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("funds.delete_fund"):
+    if not (_ctx and _ctx.has_permission("funds.delete_fund")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.domain.funds.value_objects import FundId
@@ -321,6 +348,7 @@ async def fund_ledger(
     from_date: Optional[date] = Query(None),
     to_date: Optional[date] = Query(None),
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("funds.view_fund"),
 ):
     try:
         from sqlalchemy import text

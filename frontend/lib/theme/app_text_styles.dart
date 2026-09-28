@@ -110,11 +110,11 @@ class AppTextStyles {
     color: AppColors.textPrimary,
   );
 
-  // ─── نص مساعد (مثل التواريخ: 13px Light) ───────────────────
+  // ─── نص مساعد (مثل التواريخ: 13px Regular - كان w300 باهتاً) ─
   static const TextStyle bodySmall = TextStyle(
     fontFamily: _fontFamily,
     fontSize: 13,
-    fontWeight: FontWeight.w300,
+    fontWeight: FontWeight.w400,
     height: 1.5,
     color: AppColors.textSecondary,
   );

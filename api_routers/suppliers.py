@@ -15,6 +15,9 @@ from api_routers.shared import (
     filter_fields,
 )
 from core.application.security.authorization import get_current_user_context
+# مطلوب لـrequire_permission المستخدَم في حرّاسات المسارات (مثل L240).
+# بدونه يفشل استيراد الوحدة بـNameError ولا يقلع التطبيق أصلاً.
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["suppliers"])
 
@@ -57,7 +60,7 @@ async def list_suppliers(
 @router.post("/api/suppliers", response_model=ApiResponse, status_code=HTTP_201_CREATED)
 async def create_supplier(request: CreateSupplierRequest, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("suppliers.create_supplier"):
+    if not (_ctx and _ctx.has_permission("suppliers.create_supplier")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.domain.suppliers.entities import Supplier
@@ -186,7 +189,7 @@ async def get_supplier(supplier_id: str, current_user: dict = Depends(get_curren
 @router.put("/api/suppliers/{supplier_id}", response_model=ApiResponse)
 async def update_supplier(supplier_id: str, request: dict, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("suppliers.update_supplier"):
+    if not (_ctx and _ctx.has_permission("suppliers.update_supplier")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         data = filter_fields(request, [
@@ -218,7 +221,7 @@ async def update_supplier(supplier_id: str, request: dict, current_user: dict = 
 @router.delete("/api/suppliers/{supplier_id}", response_model=ApiResponse)
 async def delete_supplier(supplier_id: str, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("suppliers.delete_supplier"):
+    if not (_ctx and _ctx.has_permission("suppliers.delete_supplier")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         with bootstrap.uow() as uow:
@@ -237,6 +240,7 @@ async def supplier_statement(
     from_date: Optional[date] = Query(None),
     to_date: Optional[date] = Query(None),
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("suppliers.view_supplier"),
 ):
     try:
         from sqlalchemy import text

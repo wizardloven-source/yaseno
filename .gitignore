@@ -1,4 +1,3 @@
-```
 # Python
 __pycache__/
 *.pyc
@@ -35,7 +34,13 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+# Anchored to the repo root on purpose. The unanchored "lib/" (a Python
+# packaging convention) also matched frontend/lib/, so ANY new Dart source
+# file added there was silently ignored by git: it never showed up in
+# `git status` and could never be committed. Existing files survived only
+# because they were already tracked, and gitignore never untracks.
+# Verify after editing:  git check-ignore frontend/lib/NEWFILE.dart
+/lib/
 lib64/
 parts/
 sdist/
@@ -55,6 +60,21 @@ wheels/
 .env
 .env.local
 *.env.*
+
+# JWT signing secret -- MUST NEVER be committed.
+# This file previously WAS tracked and contained a live HS256 key, which
+# allowed anyone with repo read access to forge super_admin tokens.
+# See docs/SECURITY_AUDIT.md P0-01. Run:
+#   git rm --cached .jwt_secret
+# and rotate the key (JWT_SECRET_KEY) if it was ever published.
+.jwt_secret
+
+# Google OAuth client used by api_routers/google_sync.py.
+# Desktop client (redirect_uris: http://localhost) so the value is not
+# confidential by Google's own design, but keep it out of the repo anyway.
+# Per-buyer Google credentials belong in the DB, not in the app root --
+# google_sync.py auto-loads whatever it finds at the root.
+credentials.json
 
 # OS generated files
 .DS_Store

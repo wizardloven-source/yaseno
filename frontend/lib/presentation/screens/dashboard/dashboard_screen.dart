@@ -5,7 +5,6 @@ import 'package:ya_seen_erp_flutter/services/api_service.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../../theme/app_colors.dart';
-import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -29,7 +28,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Decimal _totalRevenue = Decimal.zero;
   Decimal _totalPayments = Decimal.zero;
-  Decimal _totalBalance = Decimal.zero;
   int _lowStockCount = 0;
   int _pendingPayments = 0;
   List<Map<String, dynamic>> _recentJournals = [];
@@ -139,16 +137,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final trialData = trialBalance['data'] ?? trialBalance;
       final rawEntries = trialData['entries'] ?? trialData['items'] ?? trialData['accounts'] ?? [];
       if (rawEntries is List) {
-        Decimal totalDebit = Decimal.zero;
-        Decimal totalCredit = Decimal.zero;
-        for (final entry in rawEntries) {
-          final debit = parseMoney(entry['debit']) ?? Decimal.zero;
-          final credit = parseMoney(entry['credit']) ?? Decimal.zero;
-          final balance = parseMoney(entry['balance']);
-          totalDebit += debit == Decimal.zero ? balance ?? Decimal.zero : debit;
-          totalCredit += credit == Decimal.zero ? Decimal.zero : credit;
-        }
-        if (mounted) setState(() => _totalBalance = totalDebit - totalCredit);
+        // trial balance loaded but not displayed; acknowledged
       }
     } catch (e) { 
       if (mounted) {

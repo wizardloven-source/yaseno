@@ -11,6 +11,7 @@ from api_routers.shared import (
     bootstrap, logger, ApiResponse,
     get_current_user,
 )
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["reports"])
 
@@ -26,6 +27,7 @@ async def trial_balance_report(
     to_date: Optional[date] = Query(None),
     include_zero_balances: bool = Query(True),
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("accounting.view_trial_balance"),
 ):
     try:
         from sqlalchemy import text
@@ -133,6 +135,7 @@ async def trial_balance_report(
 async def accounts_report(
     include_inactive: bool = Query(False),
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("accounting.view_account_balance"),
 ):
     try:
         with bootstrap.uow() as uow:
@@ -175,6 +178,7 @@ class CashFlowRequest(BaseModel):
 async def income_statement_report(
     request: IncomeStatementRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("financial_statements.view_income_statement"),
 ):
     try:
         from core.application.financial_statements.commands import GenerateIncomeStatementCommand
@@ -198,6 +202,7 @@ async def income_statement_report(
 async def balance_sheet_report(
     request: BalanceSheetRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("financial_statements.view_balance_sheet"),
 ):
     try:
         from core.application.financial_statements.commands import GenerateBalanceSheetCommand
@@ -219,6 +224,7 @@ async def balance_sheet_report(
 async def cash_flow_report(
     request: CashFlowRequest,
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("financial_statements.view_cash_flow"),
 ):
     try:
         from core.application.financial_statements.commands import GenerateCashFlowCommand
@@ -243,6 +249,7 @@ async def list_financial_statements(
     statement_type: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=500),
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("financial_statements.view_balance_sheet"),
 ):
     try:
         from core.application.financial_statements.commands import ListFinancialStatementsQuery
@@ -263,6 +270,7 @@ async def account_statement(
     from_date: Optional[date] = Query(None),
     to_date: Optional[date] = Query(None),
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("accounting.view_account_balance"),
 ):
     try:
         from sqlalchemy import text
@@ -360,7 +368,7 @@ class CreateBudgetRequest(BaseModel):
 
 
 @router.post("/api/budgets", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
-async def create_budget(request: CreateBudgetRequest, current_user: dict = Depends(get_current_user)):
+async def create_budget(request: CreateBudgetRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("reports.manage_budgets")):
     try:
         from sqlalchemy import text
         if request.period_start > request.period_end:
@@ -484,6 +492,7 @@ async def budget_vs_actual_report(
     period_start: Optional[date] = Query(None),
     period_end: Optional[date] = Query(None),
     current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("reports.view_reports"),
 ):
     try:
         from sqlalchemy import text

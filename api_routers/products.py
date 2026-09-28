@@ -14,6 +14,7 @@ from api_routers.shared import (
     filter_fields,
 )
 from core.application.security.authorization import get_current_user_context
+from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["products"])
 
@@ -62,7 +63,7 @@ async def list_products(
 @router.post("/api/products", response_model=ApiResponse, status_code=HTTP_201_CREATED)
 async def create_product(request: CreateProductRequest, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("products.create_product"):
+    if not (_ctx and _ctx.has_permission("products.create_product")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         from core.domain.products.entities import Product
@@ -151,7 +152,7 @@ async def get_product(product_id: str, current_user: dict = Depends(get_current_
 @router.put("/api/products/{product_id}", response_model=ApiResponse)
 async def update_product(product_id: str, request: dict, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("products.update_product"):
+    if not (_ctx and _ctx.has_permission("products.update_product")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         data = filter_fields(request, [
@@ -199,7 +200,7 @@ async def update_product(product_id: str, request: dict, current_user: dict = De
 
 
 @router.put("/api/products/{product_id}/stock", response_model=ApiResponse)
-async def update_product_stock(product_id: str, request: dict, current_user: dict = Depends(get_current_user)):
+async def update_product_stock(product_id: str, request: dict, current_user: dict = Depends(get_current_user), _auth: object = require_permission("products.update_stock")):
     try:
         data = filter_fields(request, ["quantityChange"])
         with bootstrap.uow() as uow:
@@ -221,7 +222,7 @@ async def update_product_stock(product_id: str, request: dict, current_user: dic
 @router.delete("/api/products/{product_id}", response_model=ApiResponse)
 async def delete_product(product_id: str, current_user: dict = Depends(get_current_user)):
     _ctx = get_current_user_context()
-    if _ctx and not _ctx.has_permission("products.delete_product"):
+    if not (_ctx and _ctx.has_permission("products.delete_product")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
         with bootstrap.uow() as uow:

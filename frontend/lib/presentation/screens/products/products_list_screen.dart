@@ -6,12 +6,11 @@ import '../../../data/repositories/product_repository.dart';
 import '../../../services/import/import_definitions.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
+import '../../../services/api_client.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
-import '../../widgets/app_widgets.dart';
 import '../../widgets/excel_import_screen.dart';
 import '../../widgets/empty_state.dart';
-import '../../widgets/error_state.dart';
 import '../../widgets/loading_state.dart';
 
 class ProductsListScreen extends StatefulWidget {
@@ -154,13 +153,6 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
     );
   }
 
-  Widget _buildError() {
-    return ErrorState(
-      message: ErrorUtils.sanitize(_error),
-      onRetry: _loadProducts,
-    );
-  }
-
   Widget _buildEmpty() {
     if (_searchText.isNotEmpty || _selectedCategory != null) {
       return EmptyState(
@@ -299,7 +291,11 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
                       const PopupMenuItem(value: 'edit', child: Text('تعديل')),
                       const PopupMenuItem(value: 'stock', child: Text('تعديل المخزون')),
                       PopupMenuItem(value: 'toggle', child: Text(product.isActive ? 'إيقاف' : 'تفعيل')),
-                      const PopupMenuItem(value: 'delete', child: Text('حذف', style: TextStyle(color: AppColors.danger))),
+                      // الإخفاء تحسين للواجهة فقط؛ الخادم هو الحاكم
+                      // (products.delete_product)، فلو ظهر الزر خطأً
+                      // سيُرفض بـ403 برسالة واضحة.
+                      if (ApiClient().canPerform('products.delete_product'))
+                        const PopupMenuItem(value: 'delete', child: Text('حذف', style: TextStyle(color: AppColors.danger))),
                     ],
                     onSelected: (v) => _handleAction(v, product),
                   ),
@@ -375,7 +371,11 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
                 const PopupMenuItem(value: 'edit', child: Text('تعديل')),
                 const PopupMenuItem(value: 'stock', child: Text('تعديل المخزون')),
                 PopupMenuItem(value: 'toggle', child: Text(product.isActive ? 'إيقاف' : 'تفعيل')),
-                const PopupMenuItem(value: 'delete', child: Text('حذف', style: TextStyle(color: AppColors.danger))),
+                // الإخفاء تحسين للواجهة فقط؛ الخادم هو الحاكم
+                // (products.delete_product)، فلو ظهر الزر خطأً
+                // سيُرفض بـ403 برسالة واضحة.
+                if (ApiClient().canPerform('products.delete_product'))
+                  const PopupMenuItem(value: 'delete', child: Text('حذف', style: TextStyle(color: AppColors.danger))),
               ],
               onSelected: (v) => _handleAction(v, product),
             ),

@@ -44,6 +44,20 @@ class BootstrapConfig:
         db_url = kwargs.get('database_url') or os.getenv('DATABASE_URL')
         if not db_url:
             raise RuntimeError("DATABASE_URL is required. Copy .env.example to .env and configure it.")
+
+        # SECURITY (P0-02): refuse to boot with authentication disabled in a
+        # production deployment. ENABLE_AUTH=false removes the credential
+        # check from authenticate_user(); a stray env var in a production
+        # manifest must not be able to disable authentication silently.
+        env = os.getenv('ENV', 'development').strip().lower()
+        enable_auth = kwargs.get('enable_auth', os.getenv('ENABLE_AUTH', 'true').lower() == 'true')
+        if not enable_auth and env in ('production', 'prod'):
+            raise RuntimeError(
+                "ENABLE_AUTH=false is not permitted when ENV=production. Refusing "
+                "to start: this disables the credential check in "
+                "authenticate_user(). Remove ENABLE_AUTH (or set it to true) for "
+                "production deployments."
+            )
         
         return cls(
             database_url=db_url,

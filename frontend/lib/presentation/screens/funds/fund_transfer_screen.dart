@@ -401,10 +401,12 @@ class _FundTransferScreenState extends State<FundTransferScreen> {
     );
 
     if (confirm != true) return;
+    if (!mounted) return;
 
     setState(() => _isLoading = true);
 
     try {
+      if (!mounted) return;
       final provider = context.read<FundsProvider>();
       await provider.transferBetweenFunds(
         fromFundId: _fromFund!['id'],
@@ -414,6 +416,7 @@ class _FundTransferScreenState extends State<FundTransferScreen> {
         createdBy: 'system',
       );
 
+      if (!mounted) return;
       if (mounted) {
         Navigator.pop(context, true);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -424,6 +427,7 @@ class _FundTransferScreenState extends State<FundTransferScreen> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(ErrorUtils.sanitize(e)),
