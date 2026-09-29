@@ -75,6 +75,36 @@ dev_dependencies:
   mockito: ^5.4.4
   build_runner: ^2.4.7
   bloc_test: ^9.1.5
+  # توليد أيقونة التطبيق والسبلاش لكل المنصات من ملفَّين مصدر.
+  # لا تُشغَّل يدوياً بعد الإعداد الأول؛ تُعيد فقط بعد تبديل الصور.
+  flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.4
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  # الملف 1254x1254، ويقصّه المحوّل تلقائياً لكل كثافة.
+  image_path: "assets/icons/app icone.png"
+  adaptive_icon_background: "#000B29"
+  adaptive_icon_foreground: "assets/icons/app icone.png"
+  min_sdk_android: 21
+  remove_alpha_ios: true
+
+flutter_native_splash:
+  color: "#000B29"          # أغمق درجة في تدرّج splash.png
+  image: assets/icons/splash.png
+  android: true
+  ios: true
+  # ملاحظة: في 2.4.x يجب أن يكون web منطقياً لا خريطة -- الخريطة تُسقط
+  # الأداة بـ"_Map is not a subtype of bool" عند توليد iOS.
+  web: false
+  # 12+ يزيح الأيقونة تلقائياً ويقصّها SafeArea، فيقتطع نصف النسخة.
+  android_12:
+    color: "#000B29"
+    image: assets/icons/splash.png
+    icon_background_color: "#000B29"
+  # ملاحظة: flutter_native_splash لا يدعم linux/macos/windows -- يتجاهلها
+  # بصمت أو يرفضها. منصّات سطح المكتب تُلوَّن من launch_background.xml يدوياً.
 
 flutter:
   uses-material-design: true
