@@ -91,7 +91,8 @@ class JournalEntryResponseDTO:
     version: int
     created_at: datetime
     created_by: str
-    notes: Optional[str] = None
+    transaction_type: Optional[str] = None
+    reference: Optional[str] = None
     posted_at: Optional[datetime] = None
     posted_by: Optional[str] = None
     reversed_entry_id: Optional[str] = None

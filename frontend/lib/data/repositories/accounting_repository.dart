@@ -38,14 +38,23 @@ class AccountingRepository {
     required String description,
     required List<JournalLine> lines,
     String? transactionType,
-    String? createdBy,
+    String? referenceId,
   }) async {
+    // Contract note: the server declares transaction_type / reference_id /
+    // notes. This client sent "transactionType" and "createdBy", neither of
+    // which exists on CreateJournalEntryRequest -- so the entry saved with
+    // transaction_type = NULL while the UI showed success. Silent data loss,
+    // which is worse than a crash because nothing looks broken.
+    //
+    // createdBy is deliberately NOT sent: the server derives the author from
+    // the access token (accounting.py: created_by=current_user["username"]).
+    // A client-supplied author would be both ignored and spoofable.
     final body = {
       'date': date.toIso8601String(),
       'description': description,
       'lines': lines.map((l) => l.toJson()).toList(),
-      'transactionType': transactionType,
-      'createdBy': createdBy,
+      'transaction_type': transactionType,
+      'reference_id': referenceId,
     };
 
     final response = await _apiClient.dio.post('/journal-entries', data: body);

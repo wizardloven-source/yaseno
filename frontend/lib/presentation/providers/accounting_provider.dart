@@ -71,7 +71,7 @@ class AccountingProvider extends ChangeNotifier {
     required String description,
     required List<Map<String, dynamic>> lines,
     String? transactionType,
-    String? notes,
+    String? referenceId,
     bool post = false,
   }) async {
     _setLoading(true);
@@ -82,11 +82,17 @@ class AccountingProvider extends ChangeNotifier {
         'description': description,
         'lines': lines,
         if (transactionType != null) 'transaction_type': transactionType,
-        if (notes != null) 'notes': notes,
+        if (referenceId != null) 'reference_id': referenceId,
       });
 
       if (post) {
-        final entryId = response['id']?.toString();
+        // The id lives under "data", not at the top level. Reading
+        // response['id'] always yielded null, so creating and posting in one
+        // step always failed with "could not obtain the entry id" -- while
+        // creating alone appeared to work.
+        final payload = response is Map ? response : const {};
+        final data = payload['data'];
+        final entryId = data is Map ? data['id']?.toString() : null;
         if (entryId == null || entryId.isEmpty) {
           _error = 'تعذر الحصول على معرف القيد لترحيله';
           return false;

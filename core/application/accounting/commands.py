@@ -25,7 +25,6 @@ class CreateJournalEntryCommand:
         lines: قائمة الأسطر المحاسبية (كل سطر يحتوي على account_code, debit, credit)
         transaction_type: نوع المعاملة (اختياري)
         reference_id: معرف المرجع (اختياري)
-        notes: ملاحظات إضافية (اختياري)
         created_by: من قام بالإنشاء
     """
     date: date
@@ -33,7 +32,6 @@ class CreateJournalEntryCommand:
     lines: List[Dict[str, Any]]  # [{"account_code": str, "debit": Decimal, "credit": Decimal}]
     transaction_type: Optional[str] = None
     reference_id: Optional[str] = None
-    notes: Optional[str] = None
     created_by: str = "system"
 
 

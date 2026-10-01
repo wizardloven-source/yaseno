@@ -109,7 +109,6 @@ class SalesQuotationModel(Base):
     sales_person_id = Column(String(36))
     sales_person_name = Column(String(255))
     branch_id = Column(String(36))
-    company_id = Column(String(36))
     
     # حقول مخصصة
     custom_fields = Column(JSON)
@@ -268,7 +267,6 @@ class SalesOrderModel(Base):
     sales_person_id = Column(String(36))
     sales_person_name = Column(String(255))
     branch_id = Column(String(36))
-    company_id = Column(String(36))
     warehouse_id = Column(String(36))
     
     # حقول مخصصة
@@ -435,7 +433,6 @@ class DeliveryNoteModel(Base):
     # بيانات النظام
     warehouse_id = Column(String(36))
     branch_id = Column(String(36))
-    company_id = Column(String(36))
     created_by = Column(String(36))
     delivered_by = Column(String(36))
     

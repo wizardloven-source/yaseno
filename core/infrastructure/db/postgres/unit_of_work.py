@@ -475,9 +475,173 @@ class SessionFactory:
                                 logger.info(f"✅ Schema upgrade: {table}.{col} -> NUMERIC(18,3)")
                         except Exception as e:
                             logger.warning(f"⏭️ Amount precision upgrade skipped {table}.{col}: {e}")
+
+            # ------------------------------------------------------------------
+            # Single-tenant decision (MODULE_ROADMAP.md, phase 0).
+            #
+            # These five tables carried a company_id column that pointed at a
+            # `companies` table which never existed: no foreign key, a literal
+            # default of 'default', and zero rows in every one. The column was
+            # written and never read -- there is no WHERE company_id = ... in
+            # the entire codebase. It was scaffolding for multi-tenancy that
+            # was never built, and leaving it invites the next developer to
+            # build on sand.
+            #
+            # The Column declarations are gone from
+            # core/infrastructure/sales_cycle/models.py as well. Reintroducing
+            # multi-tenancy means building it forward across all 92 tables,
+            # not restoring this.
+            # ------------------------------------------------------------------
+            for table in ("pos_terminals", "pos_sessions", "pos_receipts",
+                          "pos_returns", "sync_operations"):
+                try:
+                    # Own connection: the block above is already closed by
+                    # the time this runs, and reusing `conn` silently raised
+                    # "This Connection is closed" for all five.
+                    with self._engine.connect() as drop_conn:
+                        # IF EXISTS succeeds silently when the column is already
+                        # gone, so check first -- otherwise every boot reports
+                        # five drops that never happened, and a log that always
+                        # claims success is a log nobody reads.
+                        present = drop_conn.execute(
+                            text(
+                                "SELECT 1 FROM information_schema.columns "
+                                "WHERE table_name=:t AND column_name='company_id' "
+                                "AND table_schema='public'"
+                            ),
+                            {"t": table},
+                        ).fetchone()
+                        if not present:
+                            logger.info(
+                                f"⏭️ Single-tenant: {table}.company_id already gone"
+                            )
+                            continue
+                        drop_conn.execute(
+                            text(
+                                f"ALTER TABLE {table} "
+                                "DROP COLUMN IF EXISTS company_id"
+                            )
+                        )
+                        drop_conn.commit()
+                    applied.append(f"{table}.company_id (dropped)")
+                    logger.info(f"✅ Single-tenant: dropped {table}.company_id")
+                except Exception as e:
+                    logger.warning(
+                        f"⏭️ company_id drop skipped on {table}: {e}")
+
+            # ------------------------------------------------------------------
+            # Chart of accounts (MODULE_ROADMAP.md, phase 0.6).
+            #
+            # 18 original accounts plus 26 added for the later modules.
+            # INSERT ONLY -- an existing account is never updated or removed, so
+            # a buyer who edited a name or deactivated an account keeps it.
+            # Verified before use: every parent resolves, every type has a
+            # head, no duplicates, no cycles.
+            # ------------------------------------------------------------------
+            from core.domain.accounting.chart_of_accounts import (
+                CHART,
+                verify as _verify_chart,
+            )
+
+            try:
+                _total, _added = _verify_chart()
+                with self._engine.connect() as acct_conn:
+                    base_currency = (
+                        acct_conn.execute(
+                            text(
+                                "SELECT code FROM currencies "
+                                "WHERE is_base = TRUE AND is_active = TRUE LIMIT 1"
+                            )
+                        ).scalar()
+                        or "IQD"
+                    )
+                    have = {
+                        r[0] for r in acct_conn.execute(
+                            text("SELECT code FROM accounts")
+                        ).fetchall()
+                    }
+                    for code, name, acct_type, parent, _existing in CHART:
+                        if code in have:
+                            continue
+                        acct_conn.execute(
+                            text(
+                                "INSERT INTO accounts "
+                        "(id, code, name, account_type, parent_code, "
+                        "is_active, currency, created_by, created_at, "
+                        "updated_at, version) "
+                        "VALUES (gen_random_uuid(), :c, :n, :t, :p, TRUE, "
+                        ":cur, :who, NOW(), NOW(), 1)"
+                    ),
+                    {
+                        "c": code, "n": name, "who": "migration",
+                        "cur": base_currency, "t": acct_type, "p": parent,
+                    },
+                        )
+                        applied.append(f"account {code}")
+                        have.add(code)
+                    acct_conn.commit()
+                logger.info(
+                    "✅ Chart of accounts: %d codes, %d added",
+                    _total, len([a for a in applied if a.startswith("account ")]),
+                )
+            except Exception as e:
+                logger.warning(f"⏭️ Chart of accounts skipped: {e}")
         except Exception as e:
             logger.error(f"❌ Schema upgrade failed: {e}")
         return applied
+    
+    def ensure_permission_catalogue_upgrades(self) -> List[str]:
+        """Provision permission codes the routes gate on but the DB lacks.
+
+        The permission catalogue is reference data, but a code that does not
+        exist in the database is a code no role can ever hold, so its route
+        is super-admin-only in practice. It used to be inserted only by
+        seed_all(), which runs once during bootstrap -- so every permission
+        added to the catalogue afterwards stayed in the source forever. That
+        is how 46 route-gating codes ended up granting nothing to anyone.
+
+        This closes the gap the same way ensure_schema_upgrades closes it for
+        columns: idempotently, on every boot, with the result reported.
+
+        INSERT ONLY. It never touches role_permissions. Granting is the
+        buyer's decision in Settings -> Roles, and a migration that granted
+        on every run would silently undo every revocation.
+
+        created_at/updated_at/version are NOT NULL with no column default in
+        this schema, so they must be supplied explicitly.
+        """
+        from core.bootstrap.seed import PERMISSION_CATALOGUE
+
+        added = []
+        try:
+            with self._engine.begin() as conn:
+                existing = {
+                    r[0] for r in conn.execute(
+                        text("SELECT code FROM permissions")
+                    ).fetchall()
+                }
+                for code, name, category in PERMISSION_CATALOGUE:
+                    if code in existing:
+                        continue
+                    conn.execute(text("""
+                        INSERT INTO permissions
+                            (id, code, name, category, is_active,
+                             created_by, created_at, updated_at, version)
+                        VALUES
+                            (gen_random_uuid(), :code, :name, :category,
+                             TRUE, 'migration', NOW(), NOW(), 1)
+                    """), {"code": code, "name": name,
+                           "category": category})
+                    added.append(code)
+        except Exception as e:
+            logger.error(f"❌ Permission catalogue upgrade failed: {e}")
+            return []
+        if added:
+            logger.info(
+                "✅ Permission catalogue: added %d code(s). No roles were "
+                "granted them -- assign them in Settings -> Roles.", len(added)
+            )
+        return added
     
     @property
     def engine(self):

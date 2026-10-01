@@ -57,7 +57,6 @@ class CreateJournalEntryRequest(BaseModel):
     lines: List[JournalLineRequest] = Field(..., min_length=2)
     transaction_type: Optional[str] = None
     reference_id: Optional[str] = None
-    notes: Optional[str] = None
 
     @model_validator(mode="after")
     def validate_balanced(self) -> 'CreateJournalEntryRequest':

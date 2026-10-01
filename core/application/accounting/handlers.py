@@ -161,7 +161,14 @@ class CreateJournalEntryHandler(BaseHandler[CreateJournalEntryCommand, JournalEn
             entry = JournalEntry(
                 date=datetime.combine(command.date, datetime.min.time(), tzinfo=timezone.utc),
                 description=command.description,
-                lines=lines
+                lines=lines,
+                # These three were being dropped here: the route sends them
+                # and the repository maps them, but the aggregate had no such
+                # fields until they were added. An entry with no author is
+                # not auditable.
+                created_by=command.created_by,
+                transaction_type=command.transaction_type,
+                reference=command.reference_id,
             )
             
             # حفظ القيد
@@ -671,7 +678,8 @@ def journal_entry_to_response_dto(entry: JournalEntry) -> JournalEntryResponseDT
         version=entry.version,
         created_at=entry.created_at if hasattr(entry, 'created_at') else datetime.now(timezone.utc),
         created_by=entry.created_by if hasattr(entry, 'created_by') else "system",
-        notes=getattr(entry, 'notes', None),
+        transaction_type=getattr(entry, 'transaction_type', None),
+        reference=getattr(entry, 'reference', None),
         posted_at=entry.posted_at if hasattr(entry, 'posted_at') else None,
         posted_by=entry.posted_by if hasattr(entry, 'posted_by') else None,
         reversed_entry_id=str(entry.reversed_entry_id) if hasattr(entry, 'reversed_entry_id') and entry.reversed_entry_id else None,

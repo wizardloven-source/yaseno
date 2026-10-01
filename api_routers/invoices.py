@@ -17,6 +17,8 @@ from api_routers.shared import (
 from core.application.security.authorization import get_current_user_context
 from api_routers.shared.auth_deps import require_permission
 
+from core.application.security.authorization import PermissionDeniedError
+
 router = APIRouter(prefix="", tags=["invoices"])
 
 
@@ -49,6 +51,8 @@ async def list_invoices(
                 })
 
             return ApiResponse(success=True, message="تم جلب الفواتير بنجاح", data={'items': result})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error listing invoices: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -98,6 +102,8 @@ async def create_invoice(request: CreateInvoiceRequest, current_user: dict = Dep
 
         return ApiResponse(success=True, message="تم إنشاء الفاتورة بنجاح",
                            data={'id': invoice_id, 'lines_added': len(request.lines)})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error creating invoice: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -146,6 +152,8 @@ async def get_invoice(invoice_id: str, current_user: dict = Depends(get_current_
                 'version': invoice.version,
             }
             return ApiResponse(success=True, message="تم جلب الفاتورة بنجاح", data=data)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error getting invoice: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -197,6 +205,8 @@ async def post_invoice(invoice_id: str, request: PostInvoiceRequest = None, curr
             )
 
         return ApiResponse(success=True, message="تم ترحيل الفاتورة بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error posting invoice: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -218,6 +228,8 @@ async def add_invoice_line(invoice_id: str, request: InvoiceLineRequest, current
         )
         result = command_bus.dispatch(command)
         return ApiResponse(success=True, message="تم إضافة السطر بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error adding invoice line: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -237,6 +249,8 @@ async def update_invoice_line(invoice_id: str, line_id: str, request: InvoiceLin
         )
         result = command_bus.dispatch(command)
         return ApiResponse(success=True, message="تم تحديث السطر بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error updating invoice line: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -250,6 +264,8 @@ async def remove_invoice_line(invoice_id: str, line_id: str, current_user: dict 
         command = RemoveInvoiceLineCommand(invoice_id=invoice_id, line_id=line_id)
         result = command_bus.dispatch(command)
         return ApiResponse(success=True, message="تم حذف السطر بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error removing invoice line: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -271,6 +287,8 @@ async def cancel_invoice(invoice_id: str, request: CancelInvoiceRequest = None, 
         )
         result = command_bus.dispatch(command)
         return ApiResponse(success=True, message="تم إلغاء الفاتورة بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error cancelling invoice: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -288,6 +306,8 @@ async def return_invoice(invoice_id: str, request: ReturnInvoiceRequest, current
         )
         result = command_bus.dispatch(command)
         return ApiResponse(success=True, message="تم إنشاء فاتورة المرتجع بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error returning invoice: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])

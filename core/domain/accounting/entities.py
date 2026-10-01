@@ -150,6 +150,15 @@ class JournalEntry:
     # ========== العلاقات مع القيود الأخرى ==========
     reversed_entry_id: Optional[JournalEntryId] = None
     reverses_entry_id: Optional[JournalEntryId] = None
+
+    # ========== التدقيق والتصنيف ==========
+    # هذه الحقول موجودة في جدول journal_entries منذ الأصل، والمستودع
+    # يربطها -- لكن جذر المجال لم يكن يملكها، فكان
+    # CreateJournalEntryHandler يُسقِط بصمت كل ما يرسله المسار.
+    # قيدٌ بلا مؤلف غير قابل للتدقيق، والتدقيق اشتراط محاسبي.
+    created_by: Optional[str] = None
+    transaction_type: Optional[str] = None
+    reference: Optional[str] = None
     
     # ========== التحكم في التزامن (يدار بواسطة Repository) ==========
     version: int = 1

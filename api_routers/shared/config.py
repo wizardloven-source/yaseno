@@ -350,6 +350,33 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from core.application.security.authorization import PermissionDeniedError
+
+
+@app.exception_handler(PermissionDeniedError)
+async def permission_denied_handler(request: Request, exc: PermissionDeniedError):
+    """Return a clean 403 for domain-layer authorization failures.
+
+    The routers wrap handlers in `except Exception as e: return
+    ApiResponse(success=False, message=str(e))`, which turns every failure
+    into HTTP 200 -- including a refusal. str(e) on this exception reads
+    "المستخدم X لا يملك صلاحية Y", so the internal permission code reaches
+    the client and the Flutter 403 styling never triggers.
+
+    Reaching this handler still requires each route to re-raise rather than
+    swallow, via the `except (HTTPException, PermissionDeniedError): raise`
+    pattern already used in auth.py. What this handler guarantees is that
+    once a refusal does escape, it becomes a 403 whose message is built here
+    instead of from str(exc) -- so the code cannot leak even if the
+    exception's own text changes later.
+    """
+    logger.warning("Permission denied: %s", getattr(exc, "permission", "?"))
+    message = "ليس لديك الصلاحية المطلوبة"
+    return JSONResponse(status_code=403,
+                        content={"success": False, "message": message,
+                                 "errors": [message]})
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     detail = str(exc.detail)

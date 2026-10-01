@@ -9,6 +9,8 @@ from api_routers.shared import bootstrap, logger, ApiResponse, CreatePaymentRequ
 from api_routers.shared.auth_deps import require_permission
 from core.application.security.authorization import get_current_user_context
 
+from core.application.security.authorization import PermissionDeniedError
+
 router = APIRouter(prefix="", tags=["payments"])
 
 
@@ -59,6 +61,8 @@ async def list_payments(
                 })
             return ApiResponse(success=True, message="تم جلب المدفوعات بنجاح",
                                data={'items': result, 'total': len(result)})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error listing payments: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -124,6 +128,8 @@ async def create_payment(request: CreatePaymentRequest, current_user: dict = Dep
             uow.commit()
         return ApiResponse(success=True, message="تم إنشاء الدفع بنجاح",
                            data={'id': str(payment.id.value), 'status': 'draft'})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error creating payment: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -152,6 +158,8 @@ async def get_payment(payment_id: str, current_user: dict = Depends(get_current_
                 'version': payment.version,
             }
             return ApiResponse(success=True, message="تم جلب الدفع بنجاح", data=data)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error getting payment: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -170,6 +178,8 @@ async def submit_payment(payment_id: str, current_user: dict = Depends(get_curre
             uow.commit()
         return ApiResponse(success=True, message="تم إرسال الدفع للاعتماد بنجاح",
                            data={'id': payment_id, 'status': 'pending'})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error submitting payment: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -191,6 +201,8 @@ async def approve_payment(payment_id: str, current_user: dict = Depends(get_curr
         return ApiResponse(success=True, message="تم اعتماد الدفع بنجاح",
                            data={'id': str(getattr(result, 'id', payment_id)),
                                  'status': getattr(result, 'status', None)})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error approving payment: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -213,6 +225,8 @@ async def reject_payment(payment_id: str, request: PaymentReasonRequest = None,
         return ApiResponse(success=True, message="تم رفض الدفع بنجاح",
                            data={'id': str(getattr(result, 'id', payment_id)),
                                  'status': getattr(result, 'status', None)})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error rejecting payment: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -237,6 +251,8 @@ async def complete_payment(payment_id: str, current_user: dict = Depends(get_cur
             'journal_entry_id': getattr(result, 'journal_entry_id', None),
         }
         return ApiResponse(success=True, message="تم إكمال الدفع بنجاح", data=data)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error completing payment: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -259,6 +275,8 @@ async def cancel_payment(payment_id: str, request: PaymentReasonRequest = None,
         return ApiResponse(success=True, message="تم إلغاء الدفع بنجاح",
                            data={'id': str(getattr(result, 'id', payment_id)),
                                  'status': getattr(result, 'status', None)})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error cancelling payment: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -276,6 +294,8 @@ async def delete_draft_payment(payment_id: str, current_user: dict = Depends(get
         result = command_bus.dispatch(command)
         return ApiResponse(success=True, message="تم حذف الدفع بنجاح",
                            data={'id': payment_id, 'result': result})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error deleting draft payment: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -332,6 +352,8 @@ async def allocate_payment(payment_id: str, request: AllocatePaymentRequest, cur
                                    "amount": float(amount),
                                    "currency": currency,
                                })
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error allocating payment: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])

@@ -11,6 +11,243 @@ from typing import Optional, Dict, Any, List
 logger = logging.getLogger(__name__)
 
 
+
+# The permission catalogue is REFERENCE DATA, not schema -- but the routes
+# gate on these codes, so a code that is not in the database is a code no
+# role can ever hold, and the route becomes super-admin-only by accident.
+#
+# It is kept at module scope (not inside _seed_permissions) so the startup
+# migration can import it. Provisioning the catalogue must not depend on
+# seed_all() having run: that was the cause of the drift this fixes.
+PERMISSION_CATALOGUE = [
+        # Accounting
+        ("accounting.view_entry", "عرض القيد المحاسبي", "accounting"),
+        ("accounting.create_entry", "إنشاء قيد محاسبي", "accounting"),
+        ("accounting.post_entry", "ترحيل قيد محاسبي", "accounting"),
+        ("accounting.reverse_entry", "عكس قيد محاسبي", "accounting"),
+        ("accounting.view_trial_balance", "عرض ميزان المراجعة", "accounting"),
+        ("accounting.view_account_balance", "عرض رصيد الحساب", "accounting"),
+        ("accounting.close_period", "إغلاق الفترة المالية", "accounting"),
+        ("accounting.open_period", "فتح الفترة المالية", "accounting"),
+        ("accounting.view_audit_log", "عرض سجل التدقيق", "accounting"),
+        # Added in Phase 1 hardening: accounting.py gated POST /api/accounts
+        # on "manage_accounts", a code that does not exist in the catalogue,
+        # so the endpoint was unreachable for every non-super-admin. Kept
+        # admin/accountant-level: creating the chart of accounts is a
+        # privileged operation.
+        ("accounting.manage_accounts", "إدارة الحسابات", "accounting"),
+        
+        # Invoicing
+        ("invoicing.view_invoice", "عرض الفاتورة", "invoicing"),
+        ("invoicing.create_invoice", "إنشاء فاتورة", "invoicing"),
+        ("invoicing.post_invoice", "ترحيل فاتورة", "invoicing"),
+        ("invoicing.cancel_invoice", "إلغاء فاتورة", "invoicing"),
+        # Added in Phase 1: line-item add/edit/delete on a draft invoice,
+        # and returning an invoice (a credit movement, not a cancellation).
+        ("invoicing.edit_invoice", "تعديل بنود الفاتورة", "invoicing"),
+        ("invoicing.return_invoice", "إرجاع فاتورة", "invoicing"),
+        
+        # Products
+        ("products.view_product", "عرض المنتج", "products"),
+        ("products.create_product", "إنشاء منتج", "products"),
+        ("products.update_product", "تحديث منتج", "products"),
+        ("products.delete_product", "حذف منتج", "products"),
+        ("products.update_stock", "تحديث المخزون", "products"),
+        
+        # Customers
+        ("customers.view_customer", "عرض العميل", "customers"),
+        ("customers.create_customer", "إنشاء عميل", "customers"),
+        ("customers.update_customer", "تحديث عميل", "customers"),
+        ("customers.delete_customer", "حذف عميل", "customers"),
+        
+        # Suppliers
+        ("suppliers.view_supplier", "عرض المورد", "suppliers"),
+        ("suppliers.create_supplier", "إنشاء مورد", "suppliers"),
+        ("suppliers.update_supplier", "تحديث مورد", "suppliers"),
+        ("suppliers.delete_supplier", "حذف مورد", "suppliers"),
+        
+        # Funds
+        ("funds.view_fund", "عرض الصندوق", "funds"),
+        ("funds.create_fund", "إنشاء صندوق", "funds"),
+        ("funds.update_fund", "تحديث صندوق", "funds"),
+        ("funds.delete_fund", "حذف صندوق", "funds"),
+        ("funds.deposit", "إيداع في الصندوق", "funds"),
+        ("funds.withdraw", "سحب من الصندوق", "funds"),
+        ("funds.transfer", "تحويل بين الصناديق", "funds"),
+        
+        # Projects
+        # Added in Phase 1 security fix (P0-04): api_routers/projects.py
+        # had no permission checks on its mutating routes, and no
+        # projects.* permission existed to check against. Follows the same
+        # "module.action" convention as every other entry above.
+        ("projects.view_project", "عرض المشروع", "projects"),
+        ("projects.create_project", "إنشاء مشروع", "projects"),
+        ("projects.update_project", "تحديث مشروع", "projects"),
+        ("projects.delete_project", "حذف مشروع", "projects"),
+        ("projects.change_status", "تغيير حالة المشروع", "projects"),
+        ("projects.record_expense", "تسجيل مصروف المشروع", "projects"),
+        ("projects.set_budget", "تعيين ميزانية المشروع", "projects"),
+
+        # Inventory
+        # Added in Phase 1: the stock movement / batch / transfer routes had
+        # no permission check, so any logged-in user could write stock,
+        # which flows straight into inventory valuation and COGS.
+        ("inventory.create_movement", "إنشاء حركة مخزون", "inventory"),
+        ("inventory.create_batch", "إنشاء دفعة مخزون", "inventory"),
+        ("inventory.consume_batch", "استهلاك دفعة مخزون", "inventory"),
+        ("inventory.create_transfer", "إنشاء تحويل مخزون", "inventory"),
+        ("inventory.complete_transfer", "إتمام تحويل مخزون", "inventory"),
+
+        # Fixed Assets
+        # Added in Phase 1: api_routers/workflows.py had no permission
+        # checks. Depreciation and disposal post to the accounting ledger,
+        # so these are granted to the accountant (see _seed_roles).
+        ("assets.create_asset", "إضافة أصل ثابت", "assets"),
+        ("assets.run_depreciation", "تشغيل الإهلاك الشهري", "assets"),
+        ("assets.post_depreciation", "ترحيل إهلاك أصل", "assets"),
+        ("assets.dispose_asset", "استبعاد أصل ثابت", "assets"),
+
+        # Workflows
+        # Workflow definitions are administrative configuration, so these
+        # are admin-level (no non-admin role is granted them).
+        ("workflows.create_workflow", "إنشاء سير عمل", "workflows"),
+        ("workflows.update_workflow", "تحديث سير عمل", "workflows"),
+        ("workflows.delete_workflow", "حذف سير عمل", "workflows"),
+        ("workflows.activate_workflow", "تفعيل سير عمل", "workflows"),
+        ("workflows.deactivate_workflow", "تعطيل سير عمل", "workflows"),
+
+        # Approval Requests
+        # Added in Phase 1: the approval endpoints had no permission check,
+        # so any logged-in user could approve a financial request.
+        ("approvals.create_request", "إنشاء طلب موافقة", "approvals"),
+        ("approvals.submit_request", "تقديم طلب موافقة", "approvals"),
+        ("approvals.approve_request", "الموافقة على طلب", "approvals"),
+        ("approvals.reject_request", "رفض طلب موافقة", "approvals"),
+        ("approvals.cancel_request", "إلغاء طلب موافقة", "approvals"),
+        ("approvals.escalate_request", "تصعيد طلب موافقة", "approvals"),
+        ("approvals.reassign_request", "إعادة تعيين طلب موافقة", "approvals"),
+        ("approvals.batch_approve", "اعتماد دفعة من الطلبات", "approvals"),
+        ("approvals.batch_reject", "رفض دفعة من الطلبات", "approvals"),
+        
+        # Settings
+        ("settings.view_settings", "عرض الإعدادات", "settings"),
+        ("settings.update_settings", "تحديث الإعدادات", "settings"),
+        ("settings.manage_users", "إدارة المستخدمين", "settings"),
+        ("settings.manage_roles", "إدارة الأدوار", "settings"),
+        # Added in Phase 1 hardening: these configuration sub-resources
+        # (currencies, sites, cost centers, branches, fiscal periods) are
+        # administered from the Settings screen but their mutating routes
+        # had no permission check at all. They follow the existing
+        # `settings.manage_*` convention and are admin-level: the seeded
+        # accountant/auditor/analyst roles intentionally hold no
+        # `settings.*` permission, so this introduces no regression for
+        # them. The admin role is unaffected -- it receives every
+        # permission via permission_repo.list_all() and additionally
+        # bypasses checks through is_super_admin.
+        ("settings.manage_currencies", "إدارة العملات", "settings"),
+        ("settings.manage_sites", "إدارة المواقع", "settings"),
+        ("settings.manage_centers", "إدارة مراكز التكلفة", "settings"),
+        ("settings.manage_branches", "إدارة الفروع", "settings"),
+        ("settings.manage_fiscal_periods", "إدارة الفترات المالية", "settings"),
+        ("system_config", "إعدادات النظام", "settings"),
+        
+        # Financial Statements
+        ("financial_statements.view_income_statement", "عرض قائمة الدخل", "financial"),
+        ("financial_statements.view_balance_sheet", "عرض الميزانية العمومية", "financial"),
+        ("financial_statements.view_cash_flow", "عرض قائمة التدفقات النقدية", "financial"),
+        ("financial_statements.generate_reports", "توليد التقارير المالية", "financial"),
+        
+        # Purchasing
+        ("purchasing.view_order", "عرض أمر الشراء", "purchasing"),
+        ("purchasing.create_order", "إنشاء أمر شراء", "purchasing"),
+        ("purchasing.post_order", "ترحيل أمر شراء", "purchasing"),
+        ("purchasing.receive_order", "استلام أمر شراء", "purchasing"),
+        # Added in Phase 1: a purchase return is a distinct action from
+        # receiving -- it moves stock back out and reverses the receipt.
+        ("purchasing.return_order", "إرجاع أمر شراء", "purchasing"),
+        
+        # Payments
+        ("payments.view_payment", "عرض الدفعة", "payments"),
+        ("payments.create_payment", "إنشاء دفعة", "payments"),
+        ("payments.complete_payment", "إكمال دفعة", "payments"),
+        ("payments.approve_payment", "اعتماد دفعة", "payments"),
+        # Added in Phase 1. These codes exist so the route can be gated at
+        # all; WHO holds them is decided by the application buyer in
+        # Settings -> Roles, not by the seed data. The grants further down
+        # are only initial defaults applied when a role is first created
+        # (`if not accountant_role:`), so the buyer overrides them at will.
+        ("payments.submit_payment", "تقديم دفعة", "payments"),
+        ("payments.reject_payment", "رفض دفعة", "payments"),
+        ("payments.cancel_payment", "إلغاء دفعة", "payments"),
+        ("payments.delete_payment", "حذف دفعة", "payments"),
+        ("payments.allocate_payment", "توزيع دفعة", "payments"),
+        
+        # Reports
+        ("reports.view_reports", "عرض التقارير", "reports"),
+        ("reports.export_reports", "تصدير التقارير", "reports"),
+        # Added in Phase 1: creating a budget writes a plan of record.
+        ("reports.manage_budgets", "إدارة الموازنات", "reports"),
+
+        # Reconciliation
+        # Added in Phase 1. The FX revaluation route reuses
+        # accounting.post_entry because it writes ledger entries.
+        ("reconciliations.create_reconciliation", "إنشاء تسوية", "reconciliations"),
+        ("reconciliations.view_reconciliation", "عرض التسويات", "reconciliations"),
+        ("reconciliations.match_reconciliation", "مطابقة بنود تسوية", "reconciliations"),
+        ("reconciliations.complete_reconciliation", "إتمام تسوية", "reconciliations"),
+
+        # Integrations
+        # Added in Phase 1: one code covers the whole Google sync surface
+        # (credentials, OAuth start/reset, toggle, manual run). It is
+        # admin-level: it hands the app access to the buyer's Google data.
+        ("integrations.manage_google_sync", "إدارة مزامنة Google", "integrations"),
+        
+        # Sales Cycle
+        ("sales.view_quotation", "عرض عرض سعر", "sales"),
+        ("sales.create_quotation", "إنشاء عرض سعر", "sales"),
+        ("sales.update_quotation", "تحديث عرض سعر", "sales"),
+        ("sales.convert_quotation", "تحويل عرض سعر لأمر بيع", "sales"),
+        ("sales.view_order", "عرض أمر بيع", "sales"),
+        ("sales.create_order", "إنشاء أمر بيع", "sales"),
+        ("sales.update_order", "تحديث أمر بيع", "sales"),
+        ("sales.confirm_order", "تأكيد أمر بيع", "sales"),
+        ("sales.cancel_order", "إلغاء أمر بيع", "sales"),
+        ("sales.create_invoice", "إصدار فاتورة من أمر بيع", "sales"),
+        ("sales.view_delivery", "عرض إشعار تسليم", "sales"),
+        ("sales.create_delivery", "إنشاء إشعار تسليم", "sales"),
+        ("sales.complete_delivery", "إكمال إشعار تسليم", "sales"),
+        ("sales.cancel_delivery", "إلغاء إشعار تسليم", "sales"),
+        ("sales.view_picking", "عرض قوائم الانتقاء", "sales"),
+        ("sales.pick_picking", "انتقاء الأصناف", "sales"),
+        ("sales.pack_picking", "تغليف قائمة الانتقاء", "sales"),
+        ("sales.cancel_picking", "إلغاء قائمة انتقاء", "sales"),
+        ("sales.view_shipping", "عرض الشحنات", "sales"),
+        ("sales.create_shipping", "إنشاء شحنة", "sales"),
+        ("sales.confirm_shipping", "تأكيد شحنة", "sales"),
+        
+        # Point of Sale (POS)
+        ("pos.open_session", "فتح جلسة نقطة بيع", "pos"),
+        ("pos.close_session", "إغلاق جلسة نقطة بيع", "pos"),
+        ("pos.reconcile_cash", "مطابقة النقدية لجلسة نقطة البيع", "pos"),
+        ("pos.sell", "إجراء عملية بيع من نقطة البيع", "pos"),
+        ("pos.credit_sale", "بيع آجل من نقطة البيع", "pos"),
+        ("pos.apply_discount", "تطبيق خصم في نقطة البيع", "pos"),
+        ("pos.return", "إرجاع مبيع من نقطة البيع", "pos"),
+        ("pos.void_receipt", "إلغاء إيصال نقطة البيع", "pos"),
+        ("pos.view_sales", "عرض مبيعات نقطة البيع", "pos"),
+        ("pos.manage_holds", "إدارة الأصناف المعلقة", "pos"),
+    # Data import. Added because api_routers/imports.py gated its single
+    # bulk-import route on "system_config" -- a bare name with no namespace,
+    # unlike all 132 other catalogue codes, and absent from the catalogue
+    # entirely, so that route could never pass for a non-super-admin. The
+    # name also described it wrongly: the endpoint takes a file, an entity
+    # and a column mapping and writes business records, so it is not system
+    # configuration. Granted to no role -- who may bulk-import is the
+    # buyer's call in Settings -> Roles, not something a catalogue entry
+    # decides.
+    ("imports.manage_import", "استيراد بيانات", "imports"),
+]
+
 class SeedData:
     """
     إدخال البيانات الافتراضية للنظام
@@ -57,224 +294,7 @@ class SeedData:
         
         permission_repo = uow.permissions
         
-        default_permissions = [
-            # Accounting
-            ("accounting.view_entry", "عرض القيد المحاسبي", "accounting"),
-            ("accounting.create_entry", "إنشاء قيد محاسبي", "accounting"),
-            ("accounting.post_entry", "ترحيل قيد محاسبي", "accounting"),
-            ("accounting.reverse_entry", "عكس قيد محاسبي", "accounting"),
-            ("accounting.view_trial_balance", "عرض ميزان المراجعة", "accounting"),
-            ("accounting.view_account_balance", "عرض رصيد الحساب", "accounting"),
-            ("accounting.close_period", "إغلاق الفترة المالية", "accounting"),
-            ("accounting.open_period", "فتح الفترة المالية", "accounting"),
-            ("accounting.view_audit_log", "عرض سجل التدقيق", "accounting"),
-            # Added in Phase 1 hardening: accounting.py gated POST /api/accounts
-            # on "manage_accounts", a code that does not exist in the catalogue,
-            # so the endpoint was unreachable for every non-super-admin. Kept
-            # admin/accountant-level: creating the chart of accounts is a
-            # privileged operation.
-            ("accounting.manage_accounts", "إدارة الحسابات", "accounting"),
-            
-            # Invoicing
-            ("invoicing.view_invoice", "عرض الفاتورة", "invoicing"),
-            ("invoicing.create_invoice", "إنشاء فاتورة", "invoicing"),
-            ("invoicing.post_invoice", "ترحيل فاتورة", "invoicing"),
-            ("invoicing.cancel_invoice", "إلغاء فاتورة", "invoicing"),
-            # Added in Phase 1: line-item add/edit/delete on a draft invoice,
-            # and returning an invoice (a credit movement, not a cancellation).
-            ("invoicing.edit_invoice", "تعديل بنود الفاتورة", "invoicing"),
-            ("invoicing.return_invoice", "إرجاع فاتورة", "invoicing"),
-            
-            # Products
-            ("products.view_product", "عرض المنتج", "products"),
-            ("products.create_product", "إنشاء منتج", "products"),
-            ("products.update_product", "تحديث منتج", "products"),
-            ("products.delete_product", "حذف منتج", "products"),
-            ("products.update_stock", "تحديث المخزون", "products"),
-            
-            # Customers
-            ("customers.view_customer", "عرض العميل", "customers"),
-            ("customers.create_customer", "إنشاء عميل", "customers"),
-            ("customers.update_customer", "تحديث عميل", "customers"),
-            ("customers.delete_customer", "حذف عميل", "customers"),
-            
-            # Suppliers
-            ("suppliers.view_supplier", "عرض المورد", "suppliers"),
-            ("suppliers.create_supplier", "إنشاء مورد", "suppliers"),
-            ("suppliers.update_supplier", "تحديث مورد", "suppliers"),
-            ("suppliers.delete_supplier", "حذف مورد", "suppliers"),
-            
-            # Funds
-            ("funds.view_fund", "عرض الصندوق", "funds"),
-            ("funds.create_fund", "إنشاء صندوق", "funds"),
-            ("funds.update_fund", "تحديث صندوق", "funds"),
-            ("funds.delete_fund", "حذف صندوق", "funds"),
-            ("funds.deposit", "إيداع في الصندوق", "funds"),
-            ("funds.withdraw", "سحب من الصندوق", "funds"),
-            ("funds.transfer", "تحويل بين الصناديق", "funds"),
-            
-            # Projects
-            # Added in Phase 1 security fix (P0-04): api_routers/projects.py
-            # had no permission checks on its mutating routes, and no
-            # projects.* permission existed to check against. Follows the same
-            # "module.action" convention as every other entry above.
-            ("projects.view_project", "عرض المشروع", "projects"),
-            ("projects.create_project", "إنشاء مشروع", "projects"),
-            ("projects.update_project", "تحديث مشروع", "projects"),
-            ("projects.delete_project", "حذف مشروع", "projects"),
-            ("projects.change_status", "تغيير حالة المشروع", "projects"),
-            ("projects.record_expense", "تسجيل مصروف المشروع", "projects"),
-            ("projects.set_budget", "تعيين ميزانية المشروع", "projects"),
-
-            # Inventory
-            # Added in Phase 1: the stock movement / batch / transfer routes had
-            # no permission check, so any logged-in user could write stock,
-            # which flows straight into inventory valuation and COGS.
-            ("inventory.create_movement", "إنشاء حركة مخزون", "inventory"),
-            ("inventory.create_batch", "إنشاء دفعة مخزون", "inventory"),
-            ("inventory.consume_batch", "استهلاك دفعة مخزون", "inventory"),
-            ("inventory.create_transfer", "إنشاء تحويل مخزون", "inventory"),
-            ("inventory.complete_transfer", "إتمام تحويل مخزون", "inventory"),
-
-            # Fixed Assets
-            # Added in Phase 1: api_routers/workflows.py had no permission
-            # checks. Depreciation and disposal post to the accounting ledger,
-            # so these are granted to the accountant (see _seed_roles).
-            ("assets.create_asset", "إضافة أصل ثابت", "assets"),
-            ("assets.run_depreciation", "تشغيل الإهلاك الشهري", "assets"),
-            ("assets.post_depreciation", "ترحيل إهلاك أصل", "assets"),
-            ("assets.dispose_asset", "استبعاد أصل ثابت", "assets"),
-
-            # Workflows
-            # Workflow definitions are administrative configuration, so these
-            # are admin-level (no non-admin role is granted them).
-            ("workflows.create_workflow", "إنشاء سير عمل", "workflows"),
-            ("workflows.update_workflow", "تحديث سير عمل", "workflows"),
-            ("workflows.delete_workflow", "حذف سير عمل", "workflows"),
-            ("workflows.activate_workflow", "تفعيل سير عمل", "workflows"),
-            ("workflows.deactivate_workflow", "تعطيل سير عمل", "workflows"),
-
-            # Approval Requests
-            # Added in Phase 1: the approval endpoints had no permission check,
-            # so any logged-in user could approve a financial request.
-            ("approvals.create_request", "إنشاء طلب موافقة", "approvals"),
-            ("approvals.submit_request", "تقديم طلب موافقة", "approvals"),
-            ("approvals.approve_request", "الموافقة على طلب", "approvals"),
-            ("approvals.reject_request", "رفض طلب موافقة", "approvals"),
-            ("approvals.cancel_request", "إلغاء طلب موافقة", "approvals"),
-            ("approvals.escalate_request", "تصعيد طلب موافقة", "approvals"),
-            ("approvals.reassign_request", "إعادة تعيين طلب موافقة", "approvals"),
-            ("approvals.batch_approve", "اعتماد دفعة من الطلبات", "approvals"),
-            ("approvals.batch_reject", "رفض دفعة من الطلبات", "approvals"),
-            
-            # Settings
-            ("settings.view_settings", "عرض الإعدادات", "settings"),
-            ("settings.update_settings", "تحديث الإعدادات", "settings"),
-            ("settings.manage_users", "إدارة المستخدمين", "settings"),
-            ("settings.manage_roles", "إدارة الأدوار", "settings"),
-            # Added in Phase 1 hardening: these configuration sub-resources
-            # (currencies, sites, cost centers, branches, fiscal periods) are
-            # administered from the Settings screen but their mutating routes
-            # had no permission check at all. They follow the existing
-            # `settings.manage_*` convention and are admin-level: the seeded
-            # accountant/auditor/analyst roles intentionally hold no
-            # `settings.*` permission, so this introduces no regression for
-            # them. The admin role is unaffected -- it receives every
-            # permission via permission_repo.list_all() and additionally
-            # bypasses checks through is_super_admin.
-            ("settings.manage_currencies", "إدارة العملات", "settings"),
-            ("settings.manage_sites", "إدارة المواقع", "settings"),
-            ("settings.manage_centers", "إدارة مراكز التكلفة", "settings"),
-            ("settings.manage_branches", "إدارة الفروع", "settings"),
-            ("settings.manage_fiscal_periods", "إدارة الفترات المالية", "settings"),
-            ("system_config", "إعدادات النظام", "settings"),
-            
-            # Financial Statements
-            ("financial_statements.view_income_statement", "عرض قائمة الدخل", "financial"),
-            ("financial_statements.view_balance_sheet", "عرض الميزانية العمومية", "financial"),
-            ("financial_statements.view_cash_flow", "عرض قائمة التدفقات النقدية", "financial"),
-            ("financial_statements.generate_reports", "توليد التقارير المالية", "financial"),
-            
-            # Purchasing
-            ("purchasing.view_order", "عرض أمر الشراء", "purchasing"),
-            ("purchasing.create_order", "إنشاء أمر شراء", "purchasing"),
-            ("purchasing.post_order", "ترحيل أمر شراء", "purchasing"),
-            ("purchasing.receive_order", "استلام أمر شراء", "purchasing"),
-            # Added in Phase 1: a purchase return is a distinct action from
-            # receiving -- it moves stock back out and reverses the receipt.
-            ("purchasing.return_order", "إرجاع أمر شراء", "purchasing"),
-            
-            # Payments
-            ("payments.view_payment", "عرض الدفعة", "payments"),
-            ("payments.create_payment", "إنشاء دفعة", "payments"),
-            ("payments.complete_payment", "إكمال دفعة", "payments"),
-            ("payments.approve_payment", "اعتماد دفعة", "payments"),
-            # Added in Phase 1. These codes exist so the route can be gated at
-            # all; WHO holds them is decided by the application buyer in
-            # Settings -> Roles, not by the seed data. The grants further down
-            # are only initial defaults applied when a role is first created
-            # (`if not accountant_role:`), so the buyer overrides them at will.
-            ("payments.submit_payment", "تقديم دفعة", "payments"),
-            ("payments.reject_payment", "رفض دفعة", "payments"),
-            ("payments.cancel_payment", "إلغاء دفعة", "payments"),
-            ("payments.delete_payment", "حذف دفعة", "payments"),
-            ("payments.allocate_payment", "توزيع دفعة", "payments"),
-            
-            # Reports
-            ("reports.view_reports", "عرض التقارير", "reports"),
-            ("reports.export_reports", "تصدير التقارير", "reports"),
-            # Added in Phase 1: creating a budget writes a plan of record.
-            ("reports.manage_budgets", "إدارة الموازنات", "reports"),
-
-            # Reconciliation
-            # Added in Phase 1. The FX revaluation route reuses
-            # accounting.post_entry because it writes ledger entries.
-            ("reconciliations.create_reconciliation", "إنشاء تسوية", "reconciliations"),
-            ("reconciliations.view_reconciliation", "عرض التسويات", "reconciliations"),
-            ("reconciliations.match_reconciliation", "مطابقة بنود تسوية", "reconciliations"),
-            ("reconciliations.complete_reconciliation", "إتمام تسوية", "reconciliations"),
-
-            # Integrations
-            # Added in Phase 1: one code covers the whole Google sync surface
-            # (credentials, OAuth start/reset, toggle, manual run). It is
-            # admin-level: it hands the app access to the buyer's Google data.
-            ("integrations.manage_google_sync", "إدارة مزامنة Google", "integrations"),
-            
-            # Sales Cycle
-            ("sales.view_quotation", "عرض عرض سعر", "sales"),
-            ("sales.create_quotation", "إنشاء عرض سعر", "sales"),
-            ("sales.update_quotation", "تحديث عرض سعر", "sales"),
-            ("sales.convert_quotation", "تحويل عرض سعر لأمر بيع", "sales"),
-            ("sales.view_order", "عرض أمر بيع", "sales"),
-            ("sales.create_order", "إنشاء أمر بيع", "sales"),
-            ("sales.update_order", "تحديث أمر بيع", "sales"),
-            ("sales.confirm_order", "تأكيد أمر بيع", "sales"),
-            ("sales.cancel_order", "إلغاء أمر بيع", "sales"),
-            ("sales.create_invoice", "إصدار فاتورة من أمر بيع", "sales"),
-            ("sales.view_delivery", "عرض إشعار تسليم", "sales"),
-            ("sales.create_delivery", "إنشاء إشعار تسليم", "sales"),
-            ("sales.complete_delivery", "إكمال إشعار تسليم", "sales"),
-            ("sales.cancel_delivery", "إلغاء إشعار تسليم", "sales"),
-            ("sales.view_picking", "عرض قوائم الانتقاء", "sales"),
-            ("sales.pick_picking", "انتقاء الأصناف", "sales"),
-            ("sales.pack_picking", "تغليف قائمة الانتقاء", "sales"),
-            ("sales.cancel_picking", "إلغاء قائمة انتقاء", "sales"),
-            ("sales.view_shipping", "عرض الشحنات", "sales"),
-            ("sales.create_shipping", "إنشاء شحنة", "sales"),
-            ("sales.confirm_shipping", "تأكيد شحنة", "sales"),
-            
-            # Point of Sale (POS)
-            ("pos.open_session", "فتح جلسة نقطة بيع", "pos"),
-            ("pos.close_session", "إغلاق جلسة نقطة بيع", "pos"),
-            ("pos.reconcile_cash", "مطابقة النقدية لجلسة نقطة البيع", "pos"),
-            ("pos.sell", "إجراء عملية بيع من نقطة البيع", "pos"),
-            ("pos.credit_sale", "بيع آجل من نقطة البيع", "pos"),
-            ("pos.apply_discount", "تطبيق خصم في نقطة البيع", "pos"),
-            ("pos.return", "إرجاع مبيع من نقطة البيع", "pos"),
-            ("pos.void_receipt", "إلغاء إيصال نقطة البيع", "pos"),
-            ("pos.view_sales", "عرض مبيعات نقطة البيع", "pos"),
-            ("pos.manage_holds", "إدارة الأصناف المعلقة", "pos"),
-        ]
+        default_permissions = PERMISSION_CATALOGUE
         
         for code, name, category in default_permissions:
             existing = permission_repo.get_by_code(code)

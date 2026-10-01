@@ -8,6 +8,9 @@ from pydantic import BaseModel
 from api_routers.shared import bootstrap, logger, ApiResponse, get_current_user
 from api_routers.shared.auth_deps import require_permission
 
+from fastapi import HTTPException
+from core.application.security.authorization import PermissionDeniedError
+
 router = APIRouter(prefix="", tags=["workflows"])
 
 
@@ -86,6 +89,8 @@ async def create_fixed_asset(
         )
         dto = command_bus.dispatch(command)
         return ApiResponse(success=True, message="تم إنشاء الأصل الثابت بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error creating fixed asset: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -108,6 +113,8 @@ async def list_fixed_assets(
             asset_type=asset_type, status=status,
             include_inactive=include_inactive, limit=limit, offset=offset))
         return ApiResponse(success=True, message="تم جلب الأصول الثابتة بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error listing fixed assets: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -126,6 +133,8 @@ async def get_fixed_asset(
         if data is None:
             return ApiResponse(success=False, message="الأصل الثابت غير موجود", errors=["not_found"])
         return ApiResponse(success=True, message="تم جلب الأصل الثابت بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error getting fixed asset: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -144,6 +153,8 @@ async def run_monthly_depreciation(
         data = command_bus.dispatch(RunMonthlyDepreciationCommand(
             as_of_date=request.as_of_date, posted_by=current_user["username"]))
         return ApiResponse(success=True, message="تم تشغيل الإهلاك الشهري بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error running monthly depreciation: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -163,6 +174,8 @@ async def post_depreciation(
         dto = command_bus.dispatch(PostDepreciationCommand(
             asset_id=asset_id, period=request.period, posted_by=current_user["username"]))
         return ApiResponse(success=True, message="تم ترحيل الإهلاك بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error posting depreciation: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -191,6 +204,8 @@ async def dispose_fixed_asset(
             disposed_by=current_user["username"],
         ))
         return ApiResponse(success=True, message="تم التصرف في الأصل الثابت بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error disposing fixed asset: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -294,6 +309,8 @@ async def create_workflow(
             created_by=current_user["username"],
         ))
         return ApiResponse(success=True, message="تم إنشاء سير العمل بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error creating workflow: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -314,6 +331,8 @@ async def list_workflows(
         data = query_bus.dispatch(ListWorkflowsQuery(
             entity_type=entity_type, status=status, limit=limit, offset=offset))
         return ApiResponse(success=True, message="تم جلب سير العمل بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error listing workflows: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -332,6 +351,8 @@ async def get_workflow_by_entity(
         if data is None:
             return ApiResponse(success=False, message="لا يوجد سير عمل لهذا الكيان", errors=["not_found"])
         return ApiResponse(success=True, message="تم جلب سير العمل بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error getting workflow by entity: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -350,6 +371,8 @@ async def get_workflow(
         if data is None:
             return ApiResponse(success=False, message="سير العمل غير موجود", errors=["not_found"])
         return ApiResponse(success=True, message="تم جلب سير العمل بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error getting workflow: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -376,6 +399,8 @@ async def update_workflow(
             updated_by=current_user["username"],
         ))
         return ApiResponse(success=True, message="تم تحديث سير العمل بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error updating workflow: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -394,6 +419,8 @@ async def activate_workflow(
         dto = command_bus.dispatch(ActivateWorkflowCommand(
             workflow_id=workflow_id, activated_by=current_user["username"]))
         return ApiResponse(success=True, message="تم تفعيل سير العمل بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error activating workflow: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -412,6 +439,8 @@ async def deactivate_workflow(
         dto = command_bus.dispatch(DeactivateWorkflowCommand(
             workflow_id=workflow_id, deactivated_by=current_user["username"]))
         return ApiResponse(success=True, message="تم تعطيل سير العمل بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error deactivating workflow: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -429,6 +458,8 @@ async def delete_workflow(
         data = command_bus.dispatch(DeleteWorkflowCommand(
             workflow_id=workflow_id, deleted_by=current_user["username"]))
         return ApiResponse(success=True, message="تم حذف سير العمل بنجاح", data=data)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error deleting workflow: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -457,6 +488,8 @@ async def create_approval_request(
             created_by=current_user["username"],
         ))
         return ApiResponse(success=True, message="تم إنشاء طلب الموافقة بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error creating approval request: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -477,6 +510,8 @@ async def list_pending_requests(
         data = query_bus.dispatch(ListPendingRequestsQuery(
             entity_type=entity_type, approver_id=approver_id, limit=limit, offset=offset))
         return ApiResponse(success=True, message="تم جلب الطلبات المعلقة بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error listing pending requests: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -493,6 +528,8 @@ async def get_request_statistics(
         query_bus = bootstrap.container.resolve("query_bus")
         data = query_bus.dispatch(GetRequestStatisticsQuery(entity_type=entity_type))
         return ApiResponse(success=True, message="تم جلب إحصائيات الطلبات بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error getting request statistics: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -511,6 +548,8 @@ async def batch_approve_requests(
         data = command_bus.dispatch(BatchApproveRequestsCommand(
             request_ids=request.request_ids, comment=request.comment, approved_by=current_user["username"]))
         return ApiResponse(success=True, message="تمت الموافقة الجماعية بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error batch approving requests: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -529,6 +568,8 @@ async def batch_reject_requests(
         data = command_bus.dispatch(BatchRejectRequestsCommand(
             request_ids=request.request_ids, reason=request.reason or "", rejected_by=current_user["username"]))
         return ApiResponse(success=True, message="تم الرفض الجماعي بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error batch rejecting requests: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -547,6 +588,8 @@ async def get_approval_request(
         if data is None:
             return ApiResponse(success=False, message="طلب الموافقة غير موجود", errors=["not_found"])
         return ApiResponse(success=True, message="تم جلب طلب الموافقة بنجاح", data=jsonable_encoder(data))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error getting approval request: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -565,6 +608,8 @@ async def submit_request(
         dto = command_bus.dispatch(SubmitRequestCommand(
             request_id=request_id, submitted_by=current_user["username"]))
         return ApiResponse(success=True, message="تم تقديم الطلب بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error submitting request: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -588,6 +633,8 @@ async def approve_request(
             comment=request.comment,
         ))
         return ApiResponse(success=True, message="تمت الموافقة على الطلب بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error approving request: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -611,6 +658,8 @@ async def reject_request(
             reason=request.reason,
         ))
         return ApiResponse(success=True, message="تم رفض الطلب بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error rejecting request: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -630,6 +679,8 @@ async def cancel_request(
         dto = command_bus.dispatch(CancelRequestCommand(
             request_id=request_id, cancelled_by=current_user["username"], reason=request.reason))
         return ApiResponse(success=True, message="تم إلغاء الطلب بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error cancelling request: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -649,6 +700,8 @@ async def escalate_request(
         dto = command_bus.dispatch(EscalateRequestCommand(
             request_id=request_id, escalated_by=current_user["username"], reason=request.reason))
         return ApiResponse(success=True, message="تم تصعيد الطلب بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error escalating request: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -673,6 +726,8 @@ async def reassign_request(
             reassigned_by=current_user["username"],
         ))
         return ApiResponse(success=True, message="تمت إعادة تعيين الطلب بنجاح", data=jsonable_encoder(dto))
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error reassigning request: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])

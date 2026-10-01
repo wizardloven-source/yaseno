@@ -564,16 +564,31 @@ def _catalogue_codes():
     return set(re.findall(r'^\s*\("([^"]+)"\s*,', seed, re.M))
 
 
-def test_every_referenced_permission_exists_in_the_catalogue():
+def test_every_gated_permission_is_declared_in_the_catalogue():
     """A gate on a permission nobody holds silently locks the role out.
 
-    This is the failure mode when a router is hardened with a new permission
-    but the catalogue is not updated: every non-super-admin gets a 403 and
-    the feature appears broken. Super admins bypass via is_super_admin, so
-    the bug only shows up for real users and is easy to misdiagnose.
+    When a router is hardened with a new permission but the catalogue does not
+    declare it, every non-super-admin gets a 403 and the feature looks
+    broken. Super admins bypass via is_super_admin, so the bug only shows up
+    for real users.
+
+    This checks the routers against the declared catalogue
+    (core.bootstrap.seed.PERMISSION_CATALOGUE). It used to regex-scrape
+    seed.py's source text instead, which was both fragile and misleading:
+    it compared the source against itself and could not see the database,
+    so it passed 26/26 while 46 codes gating real routes did not exist.
+
+    Declared is not the same as provisioned. For the authoritative check --
+    does the code actually exist in the permissions table -- see
+    test_every_gated_permission_exists_in_the_database in
+    test_runtime_role_matrix.py. The two together are the whole invariant:
+    declared here, provisioned there.
     """
     import re
-    catalogue = _catalogue_codes()
+
+    from core.bootstrap.seed import PERMISSION_CATALOGUE
+
+    catalogue = {code for code, _name, _category in PERMISSION_CATALOGUE}
 
     missing = {}
     for file in _router_files():
@@ -588,8 +603,9 @@ def test_every_referenced_permission_exists_in_the_catalogue():
                 missing.setdefault(permission, set()).add(file.name)
 
     assert not missing, (
-        "These permissions are enforced by a route but are NOT defined in "
-        "core/bootstrap/seed.py, so no non-admin role can ever satisfy them:\n  "
+        "These permissions gate a route but are not declared in "
+        "PERMISSION_CATALOGUE (core/bootstrap/seed.py), so no non-admin role "
+        "can ever satisfy them:\n  "
         + "\n  ".join(
             "%s  (used in %s)" % (perm, ", ".join(sorted(files)))
             for perm, files in sorted(missing.items())

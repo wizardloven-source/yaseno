@@ -43,7 +43,14 @@ def _get_id_value(id_obj) -> str:
 
 
 def _domain_to_journal_entry_model(entry: JournalEntry) -> JournalEntryModel:
-    """Convert domain JournalEntry to ORM model."""
+    """Convert domain JournalEntry to ORM model.
+
+    Audit fields were missing here, so they were silently discarded on every
+    write: the route sends created_by/transaction_type/reference_id, the
+    command carries them, the aggregate holds them and the ORM model maps
+    them -- but this mapper listed eight fields and never mentioned them.
+    The entry landed in the database with no author, which is not auditable.
+    """
     return JournalEntryModel(
         id=_get_id_value(entry.id),
         entry_date=entry.date,
@@ -52,7 +59,10 @@ def _domain_to_journal_entry_model(entry: JournalEntry) -> JournalEntryModel:
         posted_at=entry.posted_at,
         posted_by=entry.posted_by,
         reversed_entry_id=_get_id_value(entry.reversed_entry_id),
-        version=entry.version
+        version=entry.version,
+        created_by=entry.created_by,
+        transaction_type=entry.transaction_type,
+        reference=entry.reference,
     )
 
 
@@ -201,7 +211,13 @@ class PostgresJournalEntryRepository(IJournalEntryRepository):
             posted_at=entry.posted_at,
             posted_by=entry.posted_by,
             reversed_entry_id=_get_id_value(entry.reversed_entry_id),
-            version=entry.version
+        version=entry.version,
+        # Audit fields. There are three JournalEntryModel constructors here
+        # and in journal_entry_repository.py; two of them omitted these, so
+        # entries were written with no author and no transaction type.
+        created_by=entry.created_by,
+        transaction_type=entry.transaction_type,
+        reference=entry.reference,
         )
         self._session.add(model)
         self._session.flush()

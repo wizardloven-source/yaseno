@@ -9,6 +9,8 @@ from api_routers.shared import (
 )
 from api_routers.shared.auth_deps import require_permission
 
+from core.application.security.authorization import PermissionDeniedError
+
 router = APIRouter(prefix="", tags=["accounting"])
 
 
@@ -74,6 +76,8 @@ async def list_journal_entries(
                     'has_more': offset + limit < total,
                 }
             )
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error listing journal entries: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -107,13 +111,14 @@ async def get_journal_entry(entry_id: str, current_user: dict = Depends(get_curr
                     }
                     for line in entry.lines
                 ],
-                'notes': entry.notes if hasattr(entry, 'notes') else None,
                 'version': entry.version,
                 'created_at': entry.created_at.isoformat() if hasattr(entry, 'created_at') else None,
                 'created_by': entry.created_by if hasattr(entry, 'created_by') else None,
             }
             
             return ApiResponse(success=True, message="تم جلب القيد بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error getting journal entry: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -141,7 +146,6 @@ async def create_journal_entry(request: CreateJournalEntryRequest, current_user:
             ],
             transaction_type=request.transaction_type,
             reference_id=request.reference_id,
-            notes=request.notes,
             created_by=current_user["username"],
         )
         
@@ -149,6 +153,8 @@ async def create_journal_entry(request: CreateJournalEntryRequest, current_user:
         result = command_bus.dispatch(command)
         
         return ApiResponse(success=True, message="تم إنشاء القيد بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error creating journal entry: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -195,6 +201,8 @@ async def post_journal_entry(entry_id: str, force: bool = Query(False), current_
         result = command_bus.dispatch(command)
         
         return ApiResponse(success=True, message="تم ترحيل القيد بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error posting journal entry: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -215,6 +223,8 @@ async def reverse_journal_entry(entry_id: str, reason: str = Query(...), current
         result = command_bus.dispatch(command)
         
         return ApiResponse(success=True, message="تم عكس القيد بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error reversing journal entry: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -252,6 +262,8 @@ async def list_accounts(
                 })
             
             return ApiResponse(success=True, message="تم جلب الحسابات بنجاح", data={'accounts': result})
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error listing accounts: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -277,6 +289,8 @@ async def create_account(request: CreateAccountRequest, current_user: dict = Dep
         result = command_bus.dispatch(command)
         
         return ApiResponse(success=True, message="تم إنشاء الحساب بنجاح", data=result)
+    except (HTTPException, PermissionDeniedError):
+        raise
     except Exception as e:
         logger.error(f"Error creating account: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])

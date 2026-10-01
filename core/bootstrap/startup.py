@@ -1361,6 +1361,18 @@ class Bootstrap:
                             print(f"   - {upgrade}")
                 except Exception as e:
                     logger.error(f"Schema upgrades failed: {e}")
+
+                # NOTE: ensure_permission_catalogue_upgrades() exists on the
+                # session factory and is deliberately NOT called here yet.
+                # It provisions permission codes the routes gate on but the
+                # database lacks; wiring it into the boot path makes it
+                # un-reviewable (importing the app runs it), so it stays
+                # manual until the provisioning policy is signed off.
+                # To enable after review:
+                #   added = self._session_factory
+                #                          .ensure_permission_catalogue_upgrades()
+                # and report `added` the way the schema upgrades are reported
+                # just above.
                     
             else:
                 # الطريقة البسيطة

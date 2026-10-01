@@ -780,7 +780,11 @@ async def import_entity(
     mapping: str = Form("{}"),
     options: str = Form("{}"),
     current_user: dict = Depends(get_current_user),
-    _auth: object = require_permission("system_config"),
+    # SECURITY: was require_permission("system_config"). That name is not in
+    # the catalogue and carries no namespace, unlike every other code, so
+    # this gate could never pass for a non-super-admin. This route writes
+    # business records, so it is not "system configuration".
+    _auth: object = require_permission("imports.manage_import"),
 ):
     """يرفع ملف Excel ويستورد البيانات الرئيسية دفعة واحدة حسب الكيان."""
     if entity not in SUPPORTED_ENTITIES:

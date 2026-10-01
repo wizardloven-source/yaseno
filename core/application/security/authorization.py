@@ -76,7 +76,14 @@ class Role(Enum):
 class Permission(Enum):
     """الصلاحيات الافتراضية - سيتم استبدالها بقاعدة البيانات"""
     # عمليات القراءة
-    VIEW_JOURNAL_ENTRY = "view_journal_entry"
+    # Value corrected from "view_journal_entry". No catalogue code ends with
+    # that tail -- the code is accounting.view_entry -- so this check could
+    # never be satisfied by ANY user, including one holding all 134
+    # permissions. Only is_super_admin bypassed it, which made 57 handler
+    # files effectively admin-only. Aligning the value with the catalogue is
+    # what makes the existing tail-matching in _matches() resolve it, and it
+    # fixes all 65 call sites at once.
+    VIEW_JOURNAL_ENTRY = "view_entry"
     VIEW_TRIAL_BALANCE = "view_trial_balance"
     VIEW_ACCOUNT_BALANCE = "view_account_balance"
     VIEW_AUDIT_LOG = "view_audit_log"
@@ -131,7 +138,7 @@ class UserContext:
         if self._permission_cache is None:
             object.__setattr__(self, '_permission_cache', {})
     
-    def has_permission(self, permission: str) -> bool:
+    def has_permission(self, permission) -> bool:
         """
         التحقق من صلاحية (يدعم النصوص أو كائنات Permission)
         
@@ -139,6 +146,9 @@ class UserContext:
             - نص عادي: "post_entry"
             - كائن Permission: Permission.POST_ENTRY
             - اسم الصلاحية من القاعدة: "accounting.post_entry"
+        
+        يتطابق رمز الـenum القديم (بلا بادئة) مع أي رمز ينتهي بالاسم نفسه.
+        راجع _matches() قبل تغيير هذه القاعدة.
         """
         # تحويل الإدخال إلى نص
         if hasattr(permission, 'value'):
@@ -156,13 +166,43 @@ class UserContext:
                 return self._permission_cache[permission_code]
         
         # ✅ التحقق من الصلاحية
-        result = permission_code in self.permissions
+        result = self._matches(permission_code)
         
         # ✅ تخزين في الكاش
         if self._permission_cache is not None:
             self._permission_cache[permission_code] = result
         
         return result
+    
+    def _matches(self, code: str) -> bool:
+        """تطابق حرفى ثم تطابق مُطبَّق للبادئة (namespace).
+        
+        المشكلة التي عالجها هذا: الـenum القديم يحمل اسمًا بلا بادئة
+        (Permission.POST_ENTRY.value == "post_entry") بينما القاعدة
+        تخزّن رمزًا مُسمّى ("accounting.post_entry"). التطابق الحرفى
+        الوحيد كان يرجّع False دائماً لغير المدير العام، فيُسقط كل
+        فحص من enum لا يملكه المدير العام حتى لو كان بالصلاحية
+        الفعلية -- وهذا ما حدث فعلاً قبل هذا الإصلاح.
+        
+        قاعدة التطابق:
+          * رمز كامل يحوي نقطة (accounting.post_entry) => حرفى فقط.
+          * رمز بلا نقطة (post_entry) => يتطابق مع أي رمز ينتهي
+            بـ"." + اسمه.
+        
+        لماذا لا نوسع الرمز الكامل؟ وإلا لصار رمز مُسمّى قد يطابق
+        بصمتًا رمزًا آخر لا علاقة به.
+        
+        الافتراض الآمن: الاسم البادئ (post_entry) لا ينتمي لأكثر من رمز
+        واحد في الفهرس. ولا يوجد اليوم تعارض، ويحرسه
+        test_bare_names_are_unambiguous. لو ظهر تعارض، سيفشل ذلك
+        الاختبار ويُطلب حسم، لا أن نمنع صامتاً أو نمنح بصمتاً.
+        """
+        if code in self.permissions:
+            return True
+        if "." in code:
+            return False
+        suffix = "." + code
+        return any(p.endswith(suffix) for p in self.permissions)
     
     def has_any_permission(self, *permissions: str) -> bool:
         """التحقق من وجود أي من الصلاحيات"""
