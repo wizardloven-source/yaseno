@@ -63,20 +63,37 @@ def _dart_bodies():
             for j in range(i, min(i + 18, len(lines))):
                 s = lines[j]
                 if "data:" in s:
+                    # `data: someVariable` is not an inline literal, so its
+                    # keys are unknown here. Counting keys from the following
+                    # method invented two phantom mismatches.
+                    if not s.rstrip().endswith("{"):
+                        break
                     started = True
                 if started:
                     keys |= set(_KEY.findall(s))
-                if started and "})" in s:
+                if started and ("})" in s or "});" in s):
                     break
             if keys:
                 out.append((verb, path, keys, f.name, i + 1))
     return out
 
 
+# Endpoints that deliberately accept a raw dict body (`request: dict`), so
+# OpenAPI declares no properties and any key is valid. Each entry carries its
+# reason: an unexplained allowlist is just a deferred bug.
+RAW_DICT_ENDPOINTS = {
+    ("POST", "/api/auth/refresh"): "auth.py:100 refresh_token(request: dict)",
+    ("POST", "/api/auth/change-password"): "auth.py:217 request: dict",
+    ("POST", "/api/auth/logout"): "auth.py:187 logout(request: dict = None)",
+}
+
+
 def _mismatches():
     server = _server_bodies()
     bad = []
     for verb, path, keys, fname, line in _dart_bodies():
+        if (verb, path) in RAW_DICT_ENDPOINTS:
+            continue
         cands = [k for k in server if k[0] == verb and k[1] == path]
         if not cands:
             continue
@@ -97,12 +114,26 @@ def test_contract_all_fields_match():
 
 
 def test_contract_detects_missing_field():
-    """The checker must actually catch a planted violation (0.2 regression)."""
+    """The checker must FLAG a planted violation -- not merely do arithmetic.
+
+    Guards against lesson 17: a test that passes because it inspected
+    nothing. Feeds the real machinery a synthetic Dart call carrying an
+    undeclared camelCase key -- the exact 0.2 shape -- and requires it
+    to be reported.
+    """
+    import core.tests.test_contract_boundaries as self_mod
     server = _server_bodies()
-    (verb, path), allowed = next(iter(server.items()))
-    phantom = "transactionTypeXYZ"
-    assert phantom not in allowed
-    assert sorted(set(["date"]) | {phantom}) - allowed == [phantom]
+    verb, path = next(k for k in server
+                      if k[0] == "POST" and k[1].endswith("/journal-entries"))
+    planted = (verb, path, {"transactionType"}, "planted_probe.dart", 1)
+    original = self_mod._dart_bodies
+    self_mod._dart_bodies = lambda: [planted]
+    try:
+        bad = _mismatches()
+    finally:
+        self_mod._dart_bodies = original
+    assert any("transactionType" in b[4] for b in bad), (
+        "checker did not flag a planted undeclared field -- it is not testing")
 
 
 def test_no_duplicate_post_handler():
