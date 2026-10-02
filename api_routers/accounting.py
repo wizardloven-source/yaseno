@@ -130,7 +130,6 @@ async def create_journal_entry(request: CreateJournalEntryRequest, current_user:
     if not (_ctx and _ctx.has_permission("accounting.create_entry")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
-        raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
         from core.application.accounting.commands import CreateJournalEntryCommand
         
         command = CreateJournalEntryCommand(
