@@ -329,7 +329,7 @@ class ApiClient {
     required String description,
     required List<Map<String, dynamic>> lines,
     String? transactionType,
-    String? notes,
+
   }) async {
     try {
       final response = await _dio.post('/journal-entries', data: {
@@ -337,7 +337,8 @@ class ApiClient {
         'description': description,
         'lines': lines,
         if (transactionType != null) 'transaction_type': transactionType,
-        if (notes != null) 'notes': notes,
+      // Removed in 0.2: the server has no notes column and no entity field, so
+      // Pydantic dropped it silently. Sending it was a lie to the caller.
       });
       
       return response.data;
