@@ -653,7 +653,15 @@ class AccountingOrchestrator:
         return JournalEntry(
             date=request.date or self._clock.now(),
             description=request.description,
-            lines=journal_lines
+            lines=journal_lines,
+            # These three were silently dropped here: callers (e.g. the invoice
+            # handler) do supply transaction_type="sales", created_by and the
+            # invoice number as reference_number, but only date/description/lines
+            # reached the entity -- so every automatically generated entry
+            # stored NULLs and looked perfectly healthy. Fixed in 0.5.
+            transaction_type=request.transaction_type,
+            created_by=request.created_by,
+            reference=request.reference_number
         )
 
 
