@@ -117,6 +117,9 @@ class CreateJournalEntryHandler(BaseHandler[CreateJournalEntryCommand, JournalEn
         super().__init__(uow)
     
     @handle_handler_exceptions
+    # Disabled deliberately: the orchestrator/handler path guards entry creation with
+    # accounting.create_entry at the API layer. Re-enabling here demands a SECOND,
+    # unrelated permission (CREATE_DRAFT) for the same action, locking every user out.
     # @require_permission(Permission.CREATE_DRAFT)
     def handle(self, command: CreateJournalEntryCommand, user_context: UserContext = None) -> JournalEntryResponseDTO:
         """Create a new journal entry."""

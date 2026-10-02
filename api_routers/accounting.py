@@ -10,7 +10,7 @@ from api_routers.shared import (
 from api_routers.shared.auth_deps import require_permission
 
 from core.application.security.authorization import PermissionDeniedError
-
+from core.application.security.authorization import PermissionDeniedError, get_current_user_context
 router = APIRouter(prefix="", tags=["accounting"])
 
 
@@ -126,7 +126,11 @@ async def get_journal_entry(entry_id: str, current_user: dict = Depends(get_curr
 
 @router.post("/api/journal-entries", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
 async def create_journal_entry(request: CreateJournalEntryRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("accounting.create_entry")):
+    _ctx = get_current_user_context()
+    if not (_ctx and _ctx.has_permission("accounting.create_entry")):
+        raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
+        raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
         from core.application.accounting.commands import CreateJournalEntryCommand
         
         command = CreateJournalEntryCommand(
