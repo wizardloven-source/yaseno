@@ -1,0 +1,17 @@
+frontend: declare equatable, which five domain entities import implicitly
+
+flutter analyze reported that the imported package equatable is not a
+dependency of the importing package -- raised by journal_entry.dart, one
+of the files touched in the previous commit.
+
+Five entities import it: account, fund, invoice, journal_entry,
+purchase_order. pubspec.lock had it as a transitive dependency, so it
+resolved only by accident: a parent package moving or dropping it would
+have broken the build with no change to our own code. Declaring it is the
+fix; removing it would mean rewriting five entity classes for nothing.
+
+Confirmed by pub itself:
+  equatable 2.1.0 (from transitive dependency to direct dependency)
+  Changed 1 dependency!
+
+WIP: Phase 0 not final.

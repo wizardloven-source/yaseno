@@ -55,6 +55,10 @@ dependencies:
   uuid: ^4.2.2
   collection: ^1.18.0
   decimal: ^2.3.3
+  # Five domain entities import it (account, fund, invoice, journal_entry,
+  # purchase_order). pubspec.lock had it as `dependency: transitive`, so it worked
+  # only by accident -- a parent package moving would have broken the build.
+  equatable: ^2.1.0
   path_provider: ^2.1.2
   url_launcher: ^6.2.2
   share_plus: ^7.2.1
