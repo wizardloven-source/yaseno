@@ -111,16 +111,14 @@ class InvoiceModel {
       'tax_amount': taxAmount.toString(),
       'total': total.toString(),
       'total_with_tax': totalWithTax?.toString(),
-      'is_tax_inclusive': isTaxInclusive,
-      'tax_breakdown': taxBreakdown.map((k, v) => MapEntry(k, v.toString())),
+            'tax_breakdown': taxBreakdown.map((k, v) => MapEntry(k, v.toString())),
       'tax_rates_applied': taxRatesApplied,
       'notes': notes,
       'journal_entry_id': journalEntryId,
       'posted_at': postedAt?.toIso8601String(),
       'posted_by': postedBy,
       'created_at': createdAt.toIso8601String(),
-      'created_by': createdBy,
-      'lines': lines.map((l) => l.toJson()).toList(),
+            'lines': lines.map((l) => l.toJson()).toList(),
     };
   }
 
@@ -250,7 +248,6 @@ class InvoiceLineModel {
       'notes': notes,
       'tax_rate': taxRate?.toString(),
       'tax_amount': taxAmount?.toString(),
-      'is_tax_inclusive': isTaxInclusive,
-    };
+          };
   }
 }

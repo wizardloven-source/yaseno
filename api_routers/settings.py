@@ -236,6 +236,9 @@ class CreatePeriodRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     start_date: str = Field(..., description="YYYY-MM-DD")
     end_date: str = Field(..., description="YYYY-MM-DD")
+    # fiscal_periods.period_type exists and the domain command accepts it (commands.py:293).
+    # This API model omitted it, so the value the client sent was dropped on arrival.
+    period_type: str = "month"
 
 
 # ---------- Year-end Closing ----------

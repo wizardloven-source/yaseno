@@ -81,9 +81,7 @@ class InvoicingProvider extends ChangeNotifier {
         if (fundId != null) 'fund_id': fundId,
         'lines': lines.map((l) => l.toJson()).toList(),
         if (notes != null) 'notes': notes,
-        'is_tax_inclusive': isTaxInclusive,
-        'created_by': createdBy,
-      });
+                      });
       final invoice = Invoice.fromJson(response);
       _invoices.insert(0, invoice);
       _error = null;

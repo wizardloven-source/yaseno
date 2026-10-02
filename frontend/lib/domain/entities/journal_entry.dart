@@ -135,8 +135,7 @@ class JournalEntry extends Equatable {
       'reversed_entry_id': reversedEntryId,
       'reverses_entry_id': reversesEntryId,
       'version': version,
-      'created_by': createdBy,
-    };
+          };
   }
 
   @override

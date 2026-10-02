@@ -77,8 +77,7 @@ class PurchasingProvider extends ChangeNotifier {
           'expected_delivery_date': expectedDeliveryDate.toIso8601String().split('T')[0],
         'lines': lines.map((l) => l.toJson()).toList(),
         if (notes != null) 'notes': notes,
-        'created_by': createdBy,
-      });
+              });
       final order = PurchaseOrder.fromJson(response);
       _purchaseOrders.insert(0, order);
       _error = null;

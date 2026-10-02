@@ -95,6 +95,11 @@ class CreateCustomerRequest(BaseModel):
 class CreateInvoiceRequest(BaseModel):
     customer_id: str
     customer_name: str
+    # Collected by the client and stored on invoices.customer_branch_id;
+    # the domain command already carries it (commands.py:33) and the
+    # post-invoice handler reads it (post_invoice_handler.py:909). The API
+    # model was simply narrower, so the value was dropped on arrival.
+    customer_branch_id: Optional[str] = None
     currency: str = Field("USD", min_length=3, max_length=3)
     payment_type: str = "cash"
     payment_currency: str = "USD"
@@ -544,6 +549,9 @@ class CreatePeriodRequest(BaseModel):
     name: str
     start_date: date
     end_date: date
+    # fiscal_periods.period_type exists and the domain command accepts
+    # it (commands.py:293, default 'month'); the API model omitted it.
+    period_type: str = "month"
 
 
 class CloseYearRequest(BaseModel):

@@ -63,8 +63,7 @@ class FundsProvider extends ChangeNotifier {
         'account_code': accountCode,
         'fund_type': fundType,
         'currency': currency,
-        'created_by': createdBy,
-      });
+              });
       final fund = Fund.fromJson(response);
       _funds.insert(0, fund);
       _error = null;
@@ -136,8 +135,7 @@ class FundsProvider extends ChangeNotifier {
         'reason': reason,
         if (currency != null) 'currency': currency,
         if (referenceId != null) 'reference_id': referenceId,
-        'created_by': createdBy,
-      });
+              });
       final fund = Fund.fromJson(response);
       final index = _funds.indexWhere((f) => f.id == fundId);
       if (index != -1) {
@@ -168,8 +166,7 @@ class FundsProvider extends ChangeNotifier {
         'reason': reason,
         if (currency != null) 'currency': currency,
         if (referenceId != null) 'reference_id': referenceId,
-        'created_by': createdBy,
-      });
+              });
       final fund = Fund.fromJson(response);
       final index = _funds.indexWhere((f) => f.id == fundId);
       if (index != -1) {
@@ -199,8 +196,7 @@ class FundsProvider extends ChangeNotifier {
         'to_fund_id': toFundId,
         'amount': amount.toString(),
         'reason': reason,
-        'created_by': createdBy,
-      });
+              });
       final fromFundData = response['from_fund'];
       final toFundData = response['to_fund'];
       if (fromFundData != null) {

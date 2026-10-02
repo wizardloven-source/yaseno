@@ -233,15 +233,13 @@ class Invoice extends Equatable {
       'tax_amount': taxAmount.toString(),
       'tax_breakdown': taxBreakdown.map((k, v) => MapEntry(k, v.toString())),
       'tax_rates_applied': taxRatesApplied,
-      'is_tax_inclusive': isTaxInclusive,
-      'total': total.toString(),
+            'total': total.toString(),
       'total_with_tax': totalWithTax.toString(),
       'status': status,
       'journal_entry_id': journalEntryId,
       'notes': notes,
       'created_at': createdAt.toIso8601String(),
-      'created_by': createdBy,
-      'posted_at': postedAt?.toIso8601String(),
+            'posted_at': postedAt?.toIso8601String(),
       'posted_by': postedBy,
       'version': version,
     };
@@ -396,8 +394,7 @@ class InvoiceLine extends Equatable {
       'tax_rate': taxRate.toString(),
       'tax_amount': taxAmount.toString(),
       'tax_breakdown': taxBreakdown.map((k, v) => MapEntry(k, v.toString())),
-      'is_tax_inclusive': isTaxInclusive,
-      'total_with_tax': totalWithTax.toString(),
+            'total_with_tax': totalWithTax.toString(),
     };
   }
 
