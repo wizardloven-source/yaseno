@@ -29,7 +29,7 @@ from core.domain.accounting.exceptions import (
 from core.domain.accounting.posting_engine import (
     PostingEngine, PostingResult
 )
-from core.domain.accounting.services import PostingValidator
+from core.domain.accounting.validators import PostingValidator
 
 
 # =============================================================================
