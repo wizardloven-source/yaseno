@@ -551,16 +551,29 @@ class PostgresPaymentRepository(IPaymentRepository):
     # عمليات الترقيم
     # =========================================================================
 
-    def get_next_code(self) -> PaymentCode:
-        """الحصول على الكود التالي للدفعة"""
+    def get_next_code(self, max_attempts: int = 50) -> PaymentCode:
+        """
+        الحصول على الكود التالي للدفعة.
+
+        ✅ مُصلح: كان الرقم عشوائياً 4 أرقام دون أي فحص تكرار، فيتكرر الكود
+        باحتمال 1/9999 لكل محاولة ويصطدم بقيد التفرّد على عمود code
+        (IntegrityError). الآن يتم إعادة المحاولة حتى العثور على كود حر فعلاً.
+        """
         clock = get_clock()
         date_str = clock.now().strftime("%Y%m%d")
-        
-        # رقم عشوائي 4 أرقام
-        seq = str(random.randint(1, 9999)).zfill(4)
-        
-        # الكود: PAY-20240101-0001
-        return PaymentCode(f"PAY-{date_str}-{seq}")
+
+        for _ in range(max_attempts):
+            # رقم عشوائي 4 أرقام
+            seq = str(random.randint(1, 9999)).zfill(4)
+            code = PaymentCode(f"PAY-{date_str}-{seq}")
+
+            # الكود: PAY-20240101-0001 — يُقبل فقط إذا كان غير مستخدم
+            if not self.exists_by_code(code):
+                return code
+
+        raise RuntimeError(
+            f"Unable to allocate a unique payment code after {max_attempts} attempts"
+        )
 
     def reserve_code(self, code: PaymentCode) -> bool:
         """حجز كود دفع مؤقتاً"""

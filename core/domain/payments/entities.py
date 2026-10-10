@@ -382,6 +382,9 @@ class Payment:
         self.lines.append(line)
         self._update_amounts()
         self._update_timestamp()
+        # ✅ إصدار جديد: تغيير البنود يعدّل `amount`، ويحرس المستودع التزامن
+        # بمقارنة (version - 1). بدون هذه الزيادة يفشل أي حفظ بعد الإضافة.
+        self.version += 1
 
     def remove_line(self, line_id: str) -> bool:
         """حذف سطر دفع"""
@@ -395,6 +398,7 @@ class Payment:
                 self.lines.pop(i)
                 self._update_amounts()
                 self._update_timestamp()
+                self.version += 1
                 return True
         return False
 
@@ -522,6 +526,7 @@ class Payment:
         customer_branch_id: Optional[str] = None,
         customer_branch_name: Optional[str] = None,
         customer_branch_code: Optional[str] = None,
+        amount: Optional['Money'] = None,
         updated_by: str = "",
     ) -> None:
         """تحديث بيانات الدفع"""
@@ -531,6 +536,25 @@ class Payment:
             raise PaymentAlreadyCancelledError(str(self.id))
 
         changed = False
+
+        # تعديل المبلغ: يجب ألا يقل عن مجموع البنود المخصصة، وإلا فقدَت
+        # الفاتورة المرتبطة جزءاً من سدادها فعلياً بينما يظل payment_line
+        # يطالب بأكثر من المدفوع.
+        if amount is not None and amount.amount != self.amount.amount:
+            if amount.is_zero() or amount.amount < 0:
+                raise ValueError("Payment amount must be positive")
+            allocated = (
+                sum((line.amount.amount for line in self.lines), Decimal("0"))
+                if self.lines else Decimal("0")
+            )
+            if allocated and amount.amount < allocated:
+                raise ValueError(
+                    f"Cannot set payment amount to {amount.amount}: "
+                    f"{allocated} is already allocated across "
+                    f"{len(self.lines)} line(s)"
+                )
+            self.amount = Money(amount.amount, amount.currency or self.currency)
+            changed = True
 
         if notes is not None and notes != self.notes:
             self.notes = notes

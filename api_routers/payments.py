@@ -25,6 +25,19 @@ class AllocatePaymentRequest(BaseModel):
     notes: Optional[str] = None
 
 
+class UpdatePaymentRequest(BaseModel):
+    """
+    تعديل دفعة — كل الحقول اختيارية (PATCH semantics عبر PUT).
+
+    الحقول المتاحة هي فقط ما يدعمه Payment.update() فعلاً. إضافة حقول هنا
+    بلا مقابل في الـ domain يعني قبولها بصمت ثم إسقاطها — أي كذب على العميل.
+    ربط الفواتير يتم عبر /allocate، لا عبر هذا المسار.
+    """
+    amount: Optional[Decimal] = Field(None, gt=0)
+    currency: Optional[str] = None
+    notes: Optional[str] = None
+
+
 # =============================================================================
 # PAYMENTS
 # =============================================================================
@@ -282,6 +295,54 @@ async def cancel_payment(payment_id: str, request: PaymentReasonRequest = None,
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
 
 
+@router.put("/api/payments/{payment_id}", response_model=ApiResponse)
+async def update_payment(payment_id: str, request: UpdatePaymentRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("payments.update_payment")):
+    """
+    تعديل دفعة قائمة.
+
+    Only DRAFT and PENDING payments may be edited — a COMPLETED payment has
+    already posted a journal entry, and silently mutating its amount would
+    desynchronise the ledger from the payments table.
+    """
+    try:
+        from core.domain.payments.value_objects import PaymentId
+        from core.domain.shared.value_objects import Money
+        with bootstrap.uow() as uow:
+            payment = uow.payments.get_by_id(PaymentId.from_string(payment_id))
+            if not payment:
+                return ApiResponse(success=False, message="الدفعة غير موجودة")
+
+            if payment.status.value not in ("draft", "pending"):
+                return ApiResponse(
+                    success=False,
+                    message=(
+                        f"لا يمكن تعديل دفعة بحالة '{payment.status.value}' — "
+                        "التعديل مسموح للمسودة أو المعلقة فقط"
+                    ),
+                )
+
+            # Mutating fields directly would bypass Payment.update(), which is
+            # what increments `version`. Without that increment the repository's
+            # optimistic-lock check (`version == payment.version - 1`) always
+            # fails, so go through the aggregate's own update method.
+            payment.update(
+                amount=Money(request.amount, request.currency or payment.currency)
+                if request.amount is not None else None,
+                notes=request.notes,
+                updated_by=current_user["username"],
+            )
+
+            uow.payments.save(payment)
+            uow.commit()
+        return ApiResponse(success=True, message="تم تحديث الدفعة بنجاح",
+                           data={'id': payment_id, 'status': payment.status.value})
+    except (HTTPException, PermissionDeniedError):
+        raise
+    except Exception as e:
+        logger.error(f"Error updating payment: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
 @router.delete("/api/payments/{payment_id}", response_model=ApiResponse)
 async def delete_draft_payment(payment_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("payments.delete_payment")):
     try:
@@ -307,51 +368,67 @@ async def delete_draft_payment(payment_id: str, current_user: dict = Depends(get
 
 @router.post("/api/payments/{payment_id}/allocate", response_model=ApiResponse)
 async def allocate_payment(payment_id: str, request: AllocatePaymentRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("payments.allocate_payment")):
+    """
+    تخصيص دفعة على فاتورة.
+
+    يُنفَّذ عبر AddPaymentLineCommand (المجال لا SQL خام) لأن:
+      1. payment_lines هو التمثيل الذي يقرأه التجميع Payment.lines فعلاً،
+         وهو ما تعتمده معايير M3.1 (payment_lines >= 1).
+      2. حدود المجال (لا تعديل على دفعة مكتملة/ملغاة، مبلغ > 0) تُطبَّق
+         في Payment.add_line() بدل تكرارها — أو إسقاطها — هنا.
+      3. PostgresPaymentAllocationRepository.get_by_payment() ما زال
+         TODO يُرجع []، لذا الكتابة إلى payment_allocations وحدها كانت
+         تُنتج "success: true" بلا أي صف مقروء — أي وعد كاذب للعميل.
+    """
     try:
         from sqlalchemy import text
-        with bootstrap.uow() as uow:
-            payment = uow.session.execute(text(
-                "SELECT id, code, amount, currency, status FROM payments WHERE id::text = :pid"
-            ), {"pid": payment_id}).mappings().first()
-            if payment is None:
-                return ApiResponse(success=False, message="الدفعة غير موجودة")
+        from core.application.payments.commands import AddPaymentLineCommand
 
+        result = None
+        # التحقق من وجود الفاتورة قبل التخصيص (FK صريح في الواجهة).
+        with bootstrap.uow() as uow:
             invoice = uow.session.execute(text(
-                "SELECT id, number, total_amount, status FROM invoices WHERE id::text = :iid"
+                "SELECT id FROM invoices WHERE id::text = :iid"
             ), {"iid": request.invoice_id}).mappings().first()
             if invoice is None:
                 return ApiResponse(success=False, message="الفاتورة غير موجودة")
 
-            currency = request.currency or payment["currency"]
-            amount = Decimal(str(request.amount))
-            if amount > Decimal(str(payment["amount"])):
-                return ApiResponse(success=False, message="مبلغ التوزيع أكبر من مبلغ الدفعة")
+        command_bus = bootstrap.container.resolve("command_bus")
+        result = command_bus.dispatch(AddPaymentLineCommand(
+            payment_id=payment_id,
+            reference_type="invoice",
+            reference_id=request.invoice_id,
+            amount=Decimal(str(request.amount)),
+            currency=request.currency or "USD",
+            notes=request.notes or "",
+        ))
 
-            allocation_id = uuid.uuid4()
-            uow.session.execute(
-                text("INSERT INTO payment_allocations "
-                     "(id, payment_id, invoice_id, amount, currency, status, allocated_at, allocated_by, notes) "
-                     "VALUES (:id, :pid, :iid, :amount, :currency, 'active', now(), :by, :notes)"),
-                {
-                    "id": allocation_id,
-                    "pid": uuid.UUID(payment_id),
-                    "iid": uuid.UUID(request.invoice_id),
-                    "amount": amount,
-                    "currency": currency,
-                    "by": current_user["username"],
-                    "notes": request.notes,
-                },
-            )
-            uow.commit()
+        # payment_to_dto() returns a PaymentDTO whose `lines` are PaymentLineDTO
+        # dataclasses (attribute access), not dicts. Reading them with .get()
+        # raised AttributeError and turned a successful allocation into an
+        # HTTP-level failure — a lying endpoint.
+        allocated = [
+            {
+                "line_id": str(getattr(l, "line_id", "")),
+                "reference_type": getattr(l, "reference_type", None),
+                "reference_id": getattr(l, "reference_id", None),
+                "amount": float(getattr(l, "amount", 0) or 0),
+                "currency": getattr(l, "currency", None),
+                "notes": getattr(l, "notes", None),
+            }
+            for l in (getattr(result, "lines", None) or [])
+        ]
 
-            return ApiResponse(success=True, message="تم توزيع الدفعة بنجاح",
-                               data={
-                                   "allocation_id": str(allocation_id),
-                                   "payment_id": payment_id,
-                                   "invoice_id": request.invoice_id,
-                                   "amount": float(amount),
-                                   "currency": currency,
-                               })
+        return ApiResponse(success=True, message="تم تخصيص الدفعة بنجاح",
+                           data={
+                               "allocation_id": None,  # يُدار الآن عبر payment_lines
+                               "payment_id": payment_id,
+                               "invoice_id": request.invoice_id,
+                               "amount": float(request.amount),
+                               "currency": request.currency or "USD",
+                               "lines": allocated,
+                               "total_allocated": float(getattr(result, "amount", 0) or 0),
+                           })
     except (HTTPException, PermissionDeniedError):
         raise
     except Exception as e:

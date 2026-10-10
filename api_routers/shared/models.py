@@ -137,8 +137,10 @@ class CreatePaymentRequest(BaseModel):
     amount: Decimal = Field(..., gt=0)
     currency: str = Field("USD", min_length=3, max_length=3)
     exchange_rate: Optional[Decimal] = Field(None, gt=0)
-    exchange_rate: Optional[Decimal] = Field(None, gt=0)
-    fund_id: str
+    # Optional to match the domain rule: the fund is required only for cash
+    # (entities.py:476 and :584). Bank/card/transfer payments have no fund,
+    # so requiring it here rejected every non-cash payment with a 422.
+    fund_id: Optional[str] = None
     customer_id: Optional[str] = None
     customer_name: Optional[str] = None
     customer_branch_id: Optional[str] = None

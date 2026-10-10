@@ -521,7 +521,31 @@ class ApiClient {
       throw Exception(e.response?.data['message'] ?? 'فشل إنشاء الفاتورة');
     }
   }
-  
+
+  /// ترحيل الفاتورة — ينشئ قيد اليومية عبر PostingEngine.
+  /// يطابق `POST /api/invoices/{invoice_id}/post`.
+  Future<Map<String, dynamic>> postInvoice(String invoiceId) async {
+    try {
+      final response = await _dio.post('/invoices/$invoiceId/post');
+      return response.data;
+    } on DioException catch (e) {
+      throw Exception(e.response?.data['message'] ?? 'فشل ترحيل الفاتورة');
+    }
+  }
+
+  /// إضافة سطر لفاتورة قائمة.
+  Future<Map<String, dynamic>> addInvoiceLine(
+    String invoiceId,
+    Map<String, dynamic> line,
+  ) async {
+    try {
+      final response = await _dio.post('/invoices/$invoiceId/lines', data: line);
+      return response.data;
+    } on DioException catch (e) {
+      throw Exception(e.response?.data['message'] ?? 'فشل إضافة السطر');
+    }
+  }
+
   // =========================================================================
   // Payments
   // =========================================================================
@@ -584,6 +608,45 @@ class ApiClient {
       return response.data;
     } on DioException catch (e) {
       throw Exception(e.response?.data['message'] ?? 'فشل إكمال الدفعة');
+    }
+  }
+
+  /// إرسال دفعة مسودة للموافقة.
+  /// يطابق `POST /api/payments/{payment_id}/submit`.
+  Future<Map<String, dynamic>> submitPayment(String paymentId) async {
+    try {
+      final response = await _dio.post('/payments/$paymentId/submit');
+      return response.data;
+    } on DioException catch (e) {
+      throw Exception(e.response?.data['message'] ?? 'فشل إرسال الدفعة');
+    }
+  }
+
+  /// ربط دفعة بفاتورة (يُنشئ payment_line).
+  /// يطابق `POST /api/payments/{payment_id}/allocate`.
+  Future<Map<String, dynamic>> allocatePayment(
+    String paymentId,
+    Map<String, dynamic> allocation,
+  ) async {
+    try {
+      final response =
+          await _dio.post('/payments/$paymentId/allocate', data: allocation);
+      return response.data;
+    } on DioException catch (e) {
+      throw Exception(e.response?.data['message'] ?? 'فشل ربط الدفعة بالفاتورة');
+    }
+  }
+
+  /// تحديث دفعة قائمة (DRAFT/PENDING فقط).
+  Future<Map<String, dynamic>> updatePayment(
+    String paymentId,
+    Map<String, dynamic> data,
+  ) async {
+    try {
+      final response = await _dio.put('/payments/$paymentId', data: data);
+      return response.data;
+    } on DioException catch (e) {
+      throw Exception(e.response?.data['message'] ?? 'فشل تحديث الدفعة');
     }
   }
   

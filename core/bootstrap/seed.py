@@ -169,6 +169,11 @@ PERMISSION_CATALOGUE = [
         # Payments
         ("payments.view_payment", "عرض الدفعة", "payments"),
         ("payments.create_payment", "إنشاء دفعة", "payments"),
+        # Added in Phase 1: editing a DRAFT/PENDING payment. Gated because
+        # mutating an amount on a completed payment would desynchronise the
+        # payments table from the ledger; the route enforces status, and this
+        # code only decides WHO may call it (Settings -> Roles).
+        ("payments.update_payment", "تعديل دفعة", "payments"),
         ("payments.complete_payment", "إكمال دفعة", "payments"),
         ("payments.approve_payment", "اعتماد دفعة", "payments"),
         # Added in Phase 1. These codes exist so the route can be gated at
@@ -395,6 +400,7 @@ class SeedData:
                 "financial_statements.view_cash_flow",
                 "purchasing.view_order", "purchasing.create_order", "purchasing.post_order",
                 "payments.view_payment", "payments.create_payment",
+                "payments.update_payment",
             ]
             for code in perm_codes:
                 perm = permission_repo.get_by_code(code)
