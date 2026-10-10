@@ -17,10 +17,42 @@ rejects every entry with "Invalid account code".
 """
 
 import os
+from pathlib import Path
 
 import pytest
 
-DB_URL = os.environ.get("TEST_DATABASE_URL", os.environ.get("DATABASE_URL"))
+
+def _load_env_value(key: str) -> str | None:
+    """Read `key` from the repo-root .env if it is not in the environment.
+
+    Without this the DB-evidence tests silently skip whenever the shell has no
+    DATABASE_URL exported, which is exactly the "empty green" the acceptance
+    rules forbid. Skipping is still possible, but it must be a genuine
+    "database unreachable", never "configuration not loaded".
+    """
+    val = os.environ.get(key)
+    if val:
+        return val
+    for candidate in (
+        Path(__file__).resolve().parents[3] / ".env",   # <repo>/.env
+        Path(__file__).resolve().parents[2] / ".env",   # <repo>/core/.env
+    ):
+        try:
+            if not candidate.is_file():
+                continue
+            for raw in candidate.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, _, v = line.partition("=")
+                if k.strip() == key:
+                    return v.strip().strip("'\"") or None
+        except OSError:
+            continue
+    return None
+
+
+DB_URL = _load_env_value("TEST_DATABASE_URL") or _load_env_value("DATABASE_URL")
 
 
 def _db_reachable():
@@ -41,6 +73,7 @@ requires_db = pytest.mark.skipif(
 )
 
 
+@requires_db
 def test_m31_account_codes_exist_in_chart_of_accounts():
     """The M3.1 hardcoded account codes must exist in the accounts table."""
     import psycopg2
