@@ -31,6 +31,8 @@ class InvoiceCreatedEvent(BaseDomainEvent):
     customer_id: str
     total_amount: Money
     created_by: str
+    customer_branch_id: Optional[str] = None
+    customer_branch_name: Optional[str] = None
     occurred_at: datetime = field(default_factory=_aware_utc_now)
     
     def get_event_name(self) -> str:
@@ -44,6 +46,8 @@ class InvoiceCreatedEvent(BaseDomainEvent):
             "total_amount": str(self.total_amount.amount),
             "currency": self.total_amount.currency,
             "created_by": self.created_by,
+            "customer_branch_id": self.customer_branch_id,
+            "customer_branch_name": self.customer_branch_name,
             "occurred_at": self.occurred_at.isoformat()
         }
 

@@ -26,6 +26,7 @@ from .projects import ProjectsModule
 from .reports import ReportsModule
 from .notifications import NotificationsModule
 from .fixed_assets import FixedAssetsModule
+from .sales_cycle import SalesCycleModule  # ✅ Phase 1 M3.1
 
 if TYPE_CHECKING:
     from ..container import DependencyContainer
@@ -57,6 +58,7 @@ def get_all_modules() -> List[Module]:
         ReportsModule(),
         NotificationsModule(),
         FixedAssetsModule(),
+        SalesCycleModule(),  # ✅ Phase 1 M3.1 - invoice -> journal -> payment -> report
     ]
 
 
@@ -102,6 +104,7 @@ __all__ = [
     "ReportsModule",
     "NotificationsModule",
     "FixedAssetsModule",
+    "SalesCycleModule",
     "get_all_modules",
     "register_all_modules",
 ]
