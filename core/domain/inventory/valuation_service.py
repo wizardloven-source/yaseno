@@ -104,12 +104,18 @@ class InventoryValuationService:
     def _build_layers(
         self,
         movements: List[StockMovement],
-        as_of_date: date
+        as_of_date: Optional[date] = None
     ) -> List[InventoryLayer]:
         """
         بناء طبقات المخزون من الحركات
-        
+
         كل طبقة تمثل كمية مشتراة بنفس التكلفة
+
+        Args:
+            movements: حركات المخزون (يتم ترتيبها زمنياً هنا)
+            as_of_date: تاريخ التقييم (اختياري — مرشّح معلوماتي فقط،
+                لأن الطبقات تُبنى من الحركات الممررة أصلاً. موجود للتوافق
+                مع المستدعين الذين يمررون تاريخاً صريحاً)
         """
         layers = []
         

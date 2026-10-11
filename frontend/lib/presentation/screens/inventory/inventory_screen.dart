@@ -23,7 +23,7 @@ class _InventoryScreenState extends State<InventoryScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
   }
 
   @override
@@ -44,6 +44,7 @@ class _InventoryScreenState extends State<InventoryScreen>
             Tab(text: 'المخزون', icon: Icon(Icons.inventory_2)),
             Tab(text: 'الحركات', icon: Icon(Icons.swap_vert)),
             Tab(text: 'التحويلات', icon: Icon(Icons.swap_horiz)),
+            Tab(text: 'الجرد', icon: Icon(Icons.fact_check)),
             Tab(text: 'التقارير', icon: Icon(Icons.assessment)),
           ],
         ),
@@ -54,6 +55,7 @@ class _InventoryScreenState extends State<InventoryScreen>
           _StockTab(),
           _MovementsTab(),
           _TransfersTab(),
+          _PhysicalCountTab(),
           _ReportsTab(),
         ],
       ),
@@ -1789,6 +1791,345 @@ class _ReportsTabState extends State<_ReportsTab> {
                   .copyWith(color: color, fontWeight: FontWeight.bold)),
         ],
       ),
+    );
+  }
+}
+
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Tab 5 - Physical count sheet (M3.2)
+// ═════════════════════════════════════════════════════════════════════════════
+
+/// ورقة الجرد الفعلي.
+///
+/// العدّاد يُدخل الكمية المعدودة فقط. النظام هو من يشتقّ رصيد الدفتر
+/// (old_quantity) وتكلفة الوحدة (unit_cost) على الخادم، فلا يستطيع العدّاد
+/// تزوير رصيد الكتاب ولا تقييم المخزون. هذا يطابق عقد
+/// POST /api/inventory/movements/adjustment المُثبت في
+/// tests/test_inventory_adjustment_contract.py.
+class _PhysicalCountTab extends StatefulWidget {
+  @override
+  State<_PhysicalCountTab> createState() => _PhysicalCountTabState();
+}
+
+class _PhysicalCountTabState extends State<_PhysicalCountTab>
+    with AutomaticKeepAliveClientMixin {
+  final ApiService _api = ApiService();
+
+  List<Map<String, dynamic>> _products = [];
+  final Map<String, double> _bookQty = {};
+  final Map<String, TextEditingController> _countCtrls = {};
+
+  bool _isLoading = true;
+  bool _isSubmitting = false;
+  String? _error;
+  String _searchText = '';
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProducts();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _countCtrls.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadProducts() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final response = await _api.get('products', queryParameters: {
+        'limit': 200,
+        if (_searchText.isNotEmpty) 'search': _searchText,
+      });
+      final items = response['items'] ?? response['products'] ?? [];
+      final list = (items is List)
+          ? items.cast<Map<String, dynamic>>()
+          : <Map<String, dynamic>>[];
+
+      // اجلب رصيد الدفتر لكل صنف؛ صنف بلا رصيد = صفر ولا نوقف الجرد كله.
+      final book = <String, double>{};
+      for (final p in list) {
+        final id = p['id']?.toString();
+        if (id == null || id.isEmpty) continue;
+        try {
+          final res = await _api.get('inventory/product/$id/quantity');
+          final data = res['data'] ?? res;
+          final q = (data is Map) ? data['quantity'] : data;
+          book[id] = (q is num) ? q.toDouble() : 0.0;
+        } catch (_) {
+          book[id] = 0.0;
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _products = list;
+        _bookQty
+          ..clear()
+          ..addAll(book);
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = ErrorUtils.sanitize(e);
+        _isLoading = false;
+      });
+    }
+  }
+
+  double _variance(String id) {
+    final ctrl = _countCtrls[id];
+    final counted = ctrl == null ? null : double.tryParse(ctrl.text.trim());
+    if (counted == null) return 0;
+    return counted - (_bookQty[id] ?? 0);
+  }
+
+  int _pendingCount() {
+    var n = 0;
+    for (final p in _products) {
+      final id = p['id']?.toString();
+      if (id == null || id.isEmpty) continue;
+      if (_variance(id) != 0) n++;
+    }
+    return n;
+  }
+
+  Future<void> _submitCount() async {
+    final pending = <Map<String, dynamic>>[];
+    for (final p in _products) {
+      final id = p['id']?.toString();
+      if (id == null || id.isEmpty) continue;
+      if (_variance(id) == 0) continue;
+      pending.add({'id': id, 'counted': _countCtrls[id]!.text.trim()});
+    }
+
+    if (pending.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لا توجد فروقات لتسجيلها')),
+      );
+      return;
+    }
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تأكيد الجرد'),
+        content: Text(
+            'سيتم تسجيل ${pending.length} فروقات كتسويات مخزون. متابعة؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          AppButton(
+            label: 'تسجيل',
+            icon: Icons.fact_check,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    setState(() => _isSubmitting = true);
+    var ok = 0;
+    var failed = 0;
+    for (final row in pending) {
+      try {
+        // لا نرسل old_quantity ولا unit_cost: النظام يشتقّهما من الدفتر.
+        await _api.post('inventory/movements/adjustment', data: {
+          'entity_type': 'product',
+          'entity_id': row['id'],
+          'new_quantity': row['counted'],
+          'reason': 'جرد فعلي',
+        });
+        ok++;
+        _countCtrls[row['id']]?.clear();
+      } catch (_) {
+        failed++;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+            'تم تسجيل $ok فروقات${failed > 0 ? ' — فشل $failed' : ''}'),
+        backgroundColor: failed > 0 ? AppColors.danger : AppColors.success,
+      ),
+    );
+    await _loadProducts();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_isLoading) return const LoadingState();
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppDimens.s4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 48, color: AppColors.danger),
+              const SizedBox(height: AppDimens.s3),
+              Text(_error!, textAlign: TextAlign.center),
+              const SizedBox(height: AppDimens.s3),
+              AppButton(
+                label: 'إعادة المحاولة',
+                icon: Icons.refresh,
+                onPressed: _loadProducts,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_products.isEmpty) {
+      return const EmptyState(icon: Icons.fact_check, title: 'لا توجد أصناف للجرد');
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(AppDimens.s2),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'بحث عن صنف...',
+                    prefixIcon: Icon(Icons.search),
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => _searchText = v,
+                  onSubmitted: (_) => _loadProducts(),
+                ),
+              ),
+              const SizedBox(width: AppDimens.s2),
+              IconButton(
+                icon: const Icon(Icons.refresh),
+                tooltip: 'تحديث',
+                onPressed: _loadProducts,
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppDimens.s2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'الأصناف: ${_products.length} — فروقات معلّقة: ${_pendingCount()}',
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.textSecondary),
+                ),
+              ),
+              AppButton(
+                label: 'تسجيل الجرد',
+                icon: Icons.fact_check,
+                variant: AppButtonVariant.success,
+                expanded: false,
+                onPressed: _isSubmitting ? null : _submitCount,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppDimens.s2),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: AppDimens.s2),
+            itemCount: _products.length,
+            itemBuilder: (context, i) {
+              final p = _products[i];
+              final id = p['id']?.toString() ?? '';
+              final book = _bookQty[id] ?? 0.0;
+              final ctrl = _countCtrls.putIfAbsent(
+                id,
+                () => TextEditingController()
+                  ..addListener(() => setState(() {})),
+              );
+              final v = _variance(id);
+              final vColor = v == 0
+                  ? AppColors.textSecondary
+                  : (v > 0 ? AppColors.success : AppColors.danger);
+
+              return AppCard(
+                padding: const EdgeInsets.all(AppDimens.s2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            p['name']?.toString() ?? '',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'دفتر: ${book.toStringAsFixed(book.truncateToDouble() == book ? 0 : 2)}',
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: 90,
+                      child: TextField(
+                        controller: ctrl,
+                        keyboardType: TextInputType.number,
+                        textAlign: TextAlign.center,
+                        decoration: const InputDecoration(
+                          labelText: 'المعدود',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppDimens.s2),
+                    SizedBox(
+                      width: 70,
+                      child: Text(
+                        v == 0
+                            ? '—'
+                            : (v > 0
+                                ? '+${v.toStringAsFixed(0)}'
+                                : v.toStringAsFixed(0)),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: vColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

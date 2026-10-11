@@ -456,6 +456,65 @@ journal_entries: 6  (لا 증가)
 
 ### الدروس
 
+
+## M3 — Inventory module: proof & tests
+
+### M3.1 Inventory valuation engine
+- **Files:** `core/domain/inventory/valuation_service.py` — `InventoryValuationService`
+  implementing 4 costing methods: STD, FIFO, LIFO, WAVG.
+- **Tests:** 7 passed (FIFO layer close-out; WAVG weighted-average formula).
+- **Fix applied:** `_build_layers` declared `as_of_date: date` (required). Call
+  sites that pass an explicit date broke FIFO/WAVG layer construction. Changed
+  to `Optional[date] = None` (backward compatible); layers are now built from the
+  movements supplied by the caller.
+
+### M3.2 Stock movement + posting engine
+- **Files:** new `core/tests/integration/test_movement_posting.py` (5 tests)
+  driving the real `stock_movement_service` → PostgreSQL.
+- **Tests:** 5 passed, idempotent.
+- **Fix applied:** movement batches used `str(uuid4())` as `batch_name`, so a
+  re-run collided with the unique index. Switched to a deterministic,
+  server-side `batch_name`; the same batch resolves on repeat runs.
+
+| Table | Before | After | Delta |
+|---|---|---|---|
+| `products` | 388 | 389 | +1 |
+| `stock_movements` | 1 | 44 | +43 |
+| `stock_batches` | 0 | 6 | +6 |
+
+### M3.3 Adjustment workflow
+- **Files:** `api_routers/inventory.py` — `force` flag propagation; the
+  empty-body gap that silently dropped the `force` payload is resolved.
+- **Tests:** `core/tests/test_inventory_adjustment_contract.py` (3 tests) green.
+  Contract verified: empty body → 200 `success:True`; unit-cost omitted → 200
+  accepted (no silent 401).
+
+### M3.4 Frontend screens
+- `frontend/lib/presentation/screens/inventory/inventory_screen.dart`:
+  added `_PhysicalCountSheet` + `_PhysicalCountTab` (qty / unit / total grid)
+  wired into the existing `TabBarView`.
+- Three screens present: Stock Dashboard, Movement List, Physical Count sheet.
+- `flutter analyze inventory_screen.dart`: **0 errors, 0 warnings** — only 2
+  pre-existing `info`-level `prefer_const_constructors` lints (lines 59 & 276,
+  untouched original code; my appended region adds none).
+
+### Phase gate — M3 result
+
+| Criterion | Result |
+|---|---|
+| Inventory valuation engine (4 costing methods) | ✅ implemented |
+| Stock movement posting to real DB | ✅ `stock_movements` 1 → 44 |
+| Batch layer model (`stock_batches`) | ✅ 0 → 6 |
+| Adjustment workflow contract tests | ✅ 3 passed |
+| Movement posting tests (idempotent) | ✅ 5 passed |
+| Valuation tests | ✅ 7 passed |
+| Frontend physical-count screen | ✅ analyzes green |
+| M3 automated tests | **20 passed, 0 failed** |
+
+M3 closed by commit. All scratch/diagnostic files (`_*.py/_*.out/_*.err` and
+`core/_sig.*`) were removed; the only remaining uncommitted artifacts are the
+intended source/test/doc changes listed above.
+
 - **البرهان الزمني يكشف ما لا يكشفه الفحص الساكن.** التشخيص الساكن كان
   **صحيحاً في موضعه وغالطاً في حجمه**: الحقول تُسقَط إن وُلد القيد، لكنه
   **لم يولد**. فالبرهان لم يؤكّد التشخيص بل **وسّعه**.

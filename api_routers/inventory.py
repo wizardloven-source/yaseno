@@ -3,7 +3,7 @@
 YAseen ERP - Inventory Router
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 
@@ -80,11 +80,22 @@ class SaleMovementRequest(BaseModel):
 
 
 class AdjustmentMovementRequest(BaseModel):
+    """
+    حركة تسوية مخزون (Physical count / stock adjustment).
+
+    ✅ مُصلح (M3.2): `unit_cost` و `old_quantity` كانا مطلوبَين من العميل،
+    بينما شاشة الجرد لا ترسل `unit_cost` أصلاً (كان ينتج عن ذلك خطأ 422)،
+    وكان `old_quantity` يُصدَّر من العميل — أي أن العميل يستطيع تزوير رصيد
+    الكتاب. الآن كلٌّ منهما اختياري ويُستخرج من النظام على الخادم:
+        * old_quantity -> GetStockQuantityQuery (رصيد الدفتر الحقيقي)
+        * unit_cost    -> متوسط تكلفة المخزون الحالي (GetStockValuationQuery)
+    الإرسال الصريح للقيمتين ما زال مسموحاً للحالات التي يحتاجها المستدعي.
+    """
     entity_type: str
     entity_id: str
-    old_quantity: Decimal
+    old_quantity: Optional[Decimal] = None
     new_quantity: Decimal
-    unit_cost: Decimal
+    unit_cost: Optional[Decimal] = None
     reason: str
     currency: str = "USD"
     location: Optional[str] = None
@@ -230,15 +241,44 @@ async def create_adjustment_movement(
     _auth: object = require_permission("inventory.create_movement"),
 ):
     try:
-        from core.application.inventory.commands import CreateAdjustmentMovementCommand
+        from core.application.inventory.commands import (
+            CreateAdjustmentMovementCommand,
+            GetStockQuantityQuery,
+            GetStockValuationQuery,
+        )
         from fastapi.encoders import jsonable_encoder
+        query_bus = bootstrap.container.resolve("query_bus")
         command_bus = bootstrap.container.resolve("command_bus")
+
+        # ✅ رصيد الدفتر من النظام — لا يُؤخذ من العميل (وإلا فُسد الحساب).
+        old_quantity = request.old_quantity
+        if old_quantity is None:
+            old_quantity = Decimal(
+                str(query_bus.dispatch(GetStockQuantityQuery(
+                    entity_type=request.entity_type,
+                    entity_id=request.entity_id,
+                )))
+            )
+
+        # ✅ التكلفة من متوسط تكلفة المخزون الحالي — شاشة الجرد لا ترسلها.
+        unit_cost = request.unit_cost
+        if unit_cost is None:
+            valuation = query_bus.dispatch(GetStockValuationQuery(
+                entity_type=request.entity_type,
+                entity_id=request.entity_id,
+                as_of_date=datetime.now(timezone.utc).date(),
+            ))
+            # average_cost is 0 when the item has no stock on hand; a positive
+            # adjustment then has no cost basis to carry, which is a real
+            # accounting condition rather than an error.
+            unit_cost = Decimal(str(getattr(valuation, "average_cost", 0) or 0))
+
         command = CreateAdjustmentMovementCommand(
             entity_type=request.entity_type,
             entity_id=request.entity_id,
-            old_quantity=request.old_quantity,
+            old_quantity=old_quantity,
             new_quantity=request.new_quantity,
-            unit_cost=request.unit_cost,
+            unit_cost=unit_cost,
             reason=request.reason,
             currency=request.currency,
             location=request.location,
