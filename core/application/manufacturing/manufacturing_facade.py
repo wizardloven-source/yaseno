@@ -282,6 +282,22 @@ class ManufacturingFacade:
                     {"wid": row["id"], "cc": cc, "q": issued,
                      "uc": unit_cost, "tc": ext},
                 )
+                # Stock ledger row — quantity is positive; the direction is carried
+                # by movement_type ('material_issue' = out of inventory).
+                # Keeps stock_movements in step with work_order_material_issues
+                # and the GL credit to 1030 inventory.
+                u.session.execute(
+                    text(
+                        "INSERT INTO stock_movements (id, entity_type, entity_id, "
+                        "movement_type, quantity, unit_cost, total_cost, currency, "
+                        "reference_type, reference_id, movement_date, created_at, "
+                        "created_by, version) VALUES (gen_random_uuid(), 'product', "
+                        ":cc, 'material_issue', :q, :uc, :tc, 'USD', 'work_order', "
+                        ":wo, now(), now(), 'admin', 1)"
+                    ),
+                    {"cc": cc, "q": issued, "uc": unit_cost,
+                     "tc": ext, "wo": wo_number},
+                )
 
             # ---- 2. finished-goods output
             batch = f"FG-{uuid.uuid4().hex[:8].upper()}"
@@ -296,6 +312,19 @@ class ManufacturingFacade:
                 ),
                 {"wid": row["id"], "pc": row["product_code"], "q": produced,
                  "b": batch, "uc": _dec(row["std_cost"]), "tc": std_total},
+            )
+            # Finished-goods receipt into stock — positive quantity.
+            u.session.execute(
+                text(
+                    "INSERT INTO stock_movements (id, entity_type, entity_id, "
+                    "movement_type, quantity, unit_cost, total_cost, currency, "
+                    "reference_type, reference_id, movement_date, created_at, "
+                    "created_by, version) VALUES (gen_random_uuid(), 'product', "
+                    ":pc, 'production_receipt', :q, :uc, :tc, 'USD', 'work_order', "
+                    ":wo, now(), now(), 'admin', 1)"
+                ),
+                {"pc": row["product_code"], "q": produced,
+                 "uc": _dec(row["std_cost"]), "tc": std_total, "wo": wo_number},
             )
 
             # ---- 3. GL: materials into WIP, then WIP into finished goods

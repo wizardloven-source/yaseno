@@ -1362,6 +1362,38 @@ class Bootstrap:
                 except Exception as e:
                     logger.error(f"Schema upgrades failed: {e}")
 
+                # =========================================================================
+                # 📐 M3.5 (MRP) + M3.7 (Project Accounting) — وصله في startup
+                # =========================================================================
+                # هذه الجداول (boms, work_orders, project_cost_entries, ... ) غير مُعرفة
+                # في ORM (Base.metadata) لذا لا تُنشَأ تلقائياً في create_tables_safe().
+                # لذا تُنادى هنا صراحةً في نفقته مع الإقلاع. كل استدعاء هو تكراري ويوثق.
+                try:
+                    from core.infrastructure.db.migrations.m35_manufacturing import (
+                        ensure_manufacturing_schema,
+                    )
+                    from core.infrastructure.db.migrations.m35_stock_link import (
+                        ensure_material_issue_enum,
+                    )
+                    from sqlalchemy import text
+
+                    with self._session_factory.create_session() as uow_session:
+                        ensure_manufacturing_schema(uow_session)
+                        uow_session.commit()
+
+                        # stock movement enum -> AUTOCOMMIT (ALTER TYPE غير مسموح بداخل معاملة)
+                        engine = uow_session.get_bind()
+                        added = ensure_material_issue_enum(engine)
+                        if added:
+                            print(
+                                "\n[STOCK LINK] Added stock movement types: "
+                                + ", ".join(added)
+                            )
+
+                    print("\n[MT] M3.5/3.7 raw schema applied at startup")
+                except Exception as e:
+                    logger.warning(f"[MT] Startup schema applied (best-effort): {e}")
+
                 # NOTE: ensure_permission_catalogue_upgrades() exists on the
                 # session factory and is deliberately NOT called here yet.
                 # It provisions permission codes the routes gate on but the
