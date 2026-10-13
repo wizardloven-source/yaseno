@@ -296,3 +296,179 @@ async def set_project_budget(
     except Exception as e:
         logger.error(f"Error setting project budget: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+# =============================================================================
+# M3.7 — Project Accounting (cost feed / WIP / progress billing)
+# =============================================================================
+
+class CostCaptureRequest(ProjectBaseModel):
+    source_type: str
+    source_id: str
+    amount: Decimal = Field(..., gt=0)
+    cost_category: str = "misc"
+    description: Optional[str] = None
+
+
+class PostProgressRequest(ProjectBaseModel):
+    period: str
+    completed_percent: Decimal = Field(..., ge=0, le=100)
+
+
+class MilestoneRequest(ProjectBaseModel):
+    name: str
+    billing_percent: Decimal = Field(..., ge=0, le=100)
+    billing_amount: Optional[Decimal] = None
+
+
+class BillMilestoneRequest(ProjectBaseModel):
+    invoice_number: str
+
+
+def _pa():
+    from core.application.projects.project_accounting_facade import (
+        ProjectAccountingFacade,
+    )
+    return ProjectAccountingFacade()
+
+
+def _code_of(project_id: str) -> str:
+    from sqlalchemy import text
+    with bootstrap.uow() as u:
+        code = u.session.execute(
+            text("SELECT code FROM projects WHERE id = CAST(:i AS uuid)"),
+            {"i": str(project_id)},
+        ).scalar()
+    if not code:
+        raise HTTPException(status_code=404, detail="المشروع غير موجود")
+    return code
+
+
+@router.get("/api/projects/{project_id}/dashboard", response_model=ApiResponse)
+async def project_dashboard(project_id: str, current_user: dict = Depends(get_current_user)):
+    _require("project.view")
+    try:
+        from fastapi.encoders import jsonable_encoder
+        from sqlalchemy import text
+        f = _pa()
+        code = _code_of(project_id)
+        with bootstrap.uow() as u:
+            proj = u.session.execute(text(
+                "SELECT code, name, status, budget_amount, budget_currency "
+                "FROM projects WHERE code = :c"), {"c": code}).mappings().first()
+        incurred = f.total_cost(code)
+        contract = Decimal(str(proj["budget_amount"]))
+        sched = f.billing_schedule(code)
+        data = {
+            "project": dict(proj),
+            "incurred_cost": incurred,
+            "contract_amount": contract,
+            "wip_balance": f.wip_balance(code),
+            "billed_to_date": sched["billed_to_date"],
+            "billing_remaining": sched["remaining"],
+            "cost_breakdown": [{"cost_category": b["cost_category"],
+                                "source_type": b["source_type"],
+                                "total": b["total"], "count": b["count"]}
+                               for b in f.cost_breakdown(code)],
+        }
+        return ApiResponse(success=True, message="لوحة المشروع", data=jsonable_encoder(data))
+    except Exception as e:
+        logger.error(f"project dashboard error: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.post("/api/projects/{project_id}/costs", response_model=ApiResponse)
+async def capture_cost(project_id: str, request: CostCaptureRequest,
+                       current_user: dict = Depends(get_current_user)):
+    _require("project.view_costs")
+    try:
+        code = _code_of(project_id)
+        outcome = _pa().capture_cost(code, request.source_type, request.source_id,
+                                     request.amount, request.cost_category,
+                                     request.description or "")
+        return ApiResponse(success=True, message="تم التقاط التكلفة",
+                           data={"status": outcome})
+    except Exception as e:
+        logger.error(f"cost capture error: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.get("/api/projects/{project_id}/costs", response_model=ApiResponse)
+async def cost_feed(project_id: str, current_user: dict = Depends(get_current_user)):
+    _require("project.view_costs")
+    try:
+        from fastapi.encoders import jsonable_encoder
+        from sqlalchemy import text
+        code = _code_of(project_id)
+        with bootstrap.uow() as u:
+            rows = u.session.execute(text(
+                "SELECT source_type, source_id, amount, cost_category, "
+                "description, transaction_date FROM project_cost_entries "
+                "WHERE project_code = :c ORDER BY transaction_date"),
+                {"c": code}).mappings().all()
+        items = [dict(r) for r in rows]
+        return ApiResponse(success=True, message="تدفق التكاليف",
+                           data=jsonable_encoder({"items": items}))
+    except Exception as e:
+        logger.error(f"cost feed error: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.post("/api/projects/{project_id}/progress", response_model=ApiResponse)
+async def post_progress(project_id: str, request: PostProgressRequest,
+                        current_user: dict = Depends(get_current_user)):
+    _require("project.recognize_revenue")
+    try:
+        from fastapi.encoders import jsonable_encoder
+        code = _code_of(project_id)
+        res = _pa().post_progress(code, request.period, request.completed_percent)
+        return ApiResponse(success=True, message="تم ترحيل نسبة الإنجاز",
+                           data=jsonable_encoder(res))
+    except Exception as e:
+        logger.error(f"post progress error: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.post("/api/projects/{project_id}/milestones", response_model=ApiResponse,
+             status_code=201)
+async def add_milestone(project_id: str, request: MilestoneRequest,
+                        current_user: dict = Depends(get_current_user)):
+    _require("project.edit")
+    try:
+        code = _code_of(project_id)
+        mid = _pa().add_milestone(code, request.name, request.billing_percent,
+                                  request.billing_amount)
+        return ApiResponse(success=True, message="تمت إضافة المرحلة",
+                           data={"milestone_id": mid})
+    except Exception as e:
+        logger.error(f"add milestone error: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.get("/api/projects/{project_id}/billing-schedule", response_model=ApiResponse)
+async def billing_schedule(project_id: str, current_user: dict = Depends(get_current_user)):
+    _require("project.view")
+    try:
+        from fastapi.encoders import jsonable_encoder
+        code = _code_of(project_id)
+        return ApiResponse(success=True, message="جدول الفوترة",
+                           data=jsonable_encoder(_pa().billing_schedule(code)))
+    except Exception as e:
+        logger.error(f"billing schedule error: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.post("/api/projects/{project_id}/milestones/{milestone_id}/bill",
+             response_model=ApiResponse)
+async def bill_milestone(project_id: str, milestone_id: str,
+                         request: BillMilestoneRequest,
+                         current_user: dict = Depends(get_current_user)):
+    _require("project.generate_invoice")
+    try:
+        from fastapi.encoders import jsonable_encoder
+        code = _code_of(project_id)
+        res = _pa().bill_milestone(code, milestone_id, request.invoice_number)
+        return ApiResponse(success=True, message="تمت فوترة المرحلة",
+                           data=jsonable_encoder(res))
+    except Exception as e:
+        logger.error(f"bill milestone error: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])

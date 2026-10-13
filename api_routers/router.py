@@ -19,6 +19,7 @@ from api_routers.inventory import router as inventory_router
 from api_routers.reports import router as reports_router
 from api_routers.settings import router as settings_router
 from api_routers.projects import router as projects_router
+from api_routers.manufacturing import router as manufacturing_router
 from api_routers.workflows import router as workflows_router
 from api_routers.reconciliation import router as reconciliation_router
 from api_routers.sales_cycle.quotations_router import router as quotations_router
@@ -48,6 +49,7 @@ app.include_router(inventory_router)
 app.include_router(reports_router)
 app.include_router(settings_router)
 app.include_router(projects_router)
+app.include_router(manufacturing_router)
 app.include_router(workflows_router)
 app.include_router(reconciliation_router)
 app.include_router(quotations_router)

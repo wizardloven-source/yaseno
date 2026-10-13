@@ -20,6 +20,7 @@ from .converters import (
     projects_to_dto_list,
     project_overview_to_dto,
 )
+from .project_accounting_facade import ProjectAccountingFacade
 
 __all__ = [
     # Commands
@@ -40,4 +41,5 @@ __all__ = [
     "project_to_dto",
     "projects_to_dto_list",
     "project_overview_to_dto",
+    "ProjectAccountingFacade",
 ]
