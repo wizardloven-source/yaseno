@@ -1375,6 +1375,9 @@ class Bootstrap:
                     from core.infrastructure.db.migrations.m35_stock_link import (
                         ensure_material_issue_enum,
                     )
+                    from core.infrastructure.db.migrations.m37_project_accounting import (
+                        ensure_project_accounting_schema,
+                    )
                     from sqlalchemy import text
 
                     with self._session_factory.create_session() as uow_session:
@@ -1389,6 +1392,10 @@ class Bootstrap:
                                 "\n[STOCK LINK] Added stock movement types: "
                                 + ", ".join(added)
                             )
+
+                        # M3.7 project accounting (cost feed / progress / milestones)
+                        ensure_project_accounting_schema(uow_session)
+                        uow_session.commit()
 
                     print("\n[MT] M3.5/3.7 raw schema applied at startup")
                 except Exception as e:
