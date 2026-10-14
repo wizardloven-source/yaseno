@@ -47,6 +47,14 @@ export 'funds/fund_detail_screen.dart';
 // Purchasing
 export 'purchasing/purchase_order_list_screen.dart';
 export 'purchasing/purchase_order_form_screen.dart';
+export 'purchasing/grn_entry_screen.dart';
+export 'purchasing/matching_grid_screen.dart';
+
+// Manufacturing (M3.5 MRP)
+export 'manufacturing/bom_editor_screen.dart';
+export 'manufacturing/work_order_board_screen.dart';
+export 'manufacturing/planning_grid_screen.dart';
+export 'manufacturing/variance_report_screen.dart';
 
 // Payments
 export 'payments/payment_list_screen.dart';
@@ -76,6 +84,7 @@ export 'centers/centers_screen.dart';
 
 // Projects
 export 'projects/projects_screen.dart';
+export 'projects/project_accounting_screen.dart';
 
 // Fixed Assets
 export 'assets/assets_screen.dart';

@@ -225,3 +225,43 @@ async def variance_report(current_user: dict = Depends(get_current_user)):
     except Exception as e:
         _err(e)
 
+
+# ------------------------------------------------------------------- planning
+@router.get("/api/manufacturing/planning", response_model=ApiResponse)
+async def planning_grid(current_user: dict = Depends(get_current_user)):
+    """MRP-lite planning grid: component demand from open work orders vs stock.
+
+    One row per component: required (open WO BOM demand), on hand, shortage
+    (max(0, required − on_hand)) — the replenishment signal.
+    """
+    try:
+        with bootstrap.uow() as u:
+            rows = u.session.execute(text(
+                "WITH open_wo AS ("
+                "  SELECT w.bom_id, (w.planned_qty - w.produced_qty) AS remaining "
+                "  FROM work_orders w "
+                "  WHERE w.status IN ('planned','released','in_progress')"
+                "), demand AS ("
+                "  SELECT bl.component_code, "
+                "         SUM(o.remaining * bl.quantity_per_unit * "
+                "             (1 + bl.waste_percent/100)) AS required "
+                "  FROM open_wo o JOIN bom_lines bl ON bl.bom_id = o.bom_id "
+                "  GROUP BY bl.component_code"
+                ") "
+                "SELECT d.component_code, d.required, "
+                "       COALESCE(p.stock_quantity, 0) AS on_hand, "
+                "       COALESCE(p.name, d.component_code) AS product_name, "
+                "       GREATEST(d.required - COALESCE(p.stock_quantity, 0), 0) "
+                "         AS shortage "
+                "FROM demand d LEFT JOIN products p ON p.code = d.component_code "
+                "ORDER BY shortage DESC, d.component_code"
+            )).mappings().all()
+            items = [{"component_code": r["component_code"],
+                      "product_name": r["product_name"],
+                      "required": float(r["required"]),
+                      "on_hand": float(r["on_hand"]),
+                      "shortage": float(r["shortage"])} for r in rows]
+        return _ok("شبكة التخطيط", {"items": items})
+    except Exception as e:
+        _err(e)
+

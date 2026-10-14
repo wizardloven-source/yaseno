@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../services/api_service.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/currency_helper.dart';
@@ -1058,6 +1059,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   itemBuilder: (ctx) => [
                     const PopupMenuItem(value: 'details', child: Text('التفاصيل')),
                     const PopupMenuItem(
+                        value: 'accounting', child: Text('محاسبة المشروع')),
+                    const PopupMenuItem(
                         value: 'status', child: Text('تغيير الحالة')),
                     const PopupMenuItem(
                         value: 'expense', child: Text('تسجيل مصروف')),
@@ -1073,6 +1076,12 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   ],
                   onSelected: (v) {
                     if (v == 'details') _showDetails(p);
+                    if (v == 'accounting') {
+                      final pid = p['id']?.toString();
+                      if (pid != null && pid.isNotEmpty) {
+                        context.push('/projects/$pid/accounting');
+                      }
+                    }
                     if (v == 'status') _showStatusDialog(p);
                     if (v == 'expense') _showExpenseDialog(p);
                     if (v == 'budget') _showBudgetDialog(p);

@@ -217,6 +217,9 @@ class SidebarWidget extends StatelessWidget {
                     _SidebarItem(
                         Icons.replay_circle_filled, 'مرتجع المشتريات', '/returns/purchases'),
                     _SidebarItem(Icons.shopping_cart, 'المشتريات', '/purchase-orders'),
+                    _SidebarItem(Icons.input, 'استلام البضاعة (GRN)', '/purchase/grn'),
+                    _SidebarItem(
+                        Icons.compare_arrows, 'المطابقة الثلاثية', '/purchase/matching'),
                     _SidebarItem(Icons.request_quote, 'عروض الأسعار', '/sales/quotes'),
                     _SidebarItem(Icons.shopping_bag, 'أوامر البيع', '/sales/orders'),
                     _SidebarItem(Icons.delivery_dining, 'إشعارات التسليم', '/sales/deliveries'),
@@ -235,6 +238,23 @@ class SidebarWidget extends StatelessWidget {
                     isSelected: currentRoute == '/projects' ||
                         currentRoute.startsWith('/projects/'),
                   ),
+
+                // ---- التصنيع (MRP) ----
+                _buildCollapsibleSection(
+                  context,
+                  title: 'التصنيع',
+                  icon: Icons.factory,
+                  items: const [
+                    _SidebarItem(
+                        Icons.account_tree, 'محرّر قوائم المواد', '/manufacturing/boms'),
+                    _SidebarItem(
+                        Icons.work, 'لوحة أوامر العمل', '/manufacturing/work-orders'),
+                    _SidebarItem(
+                        Icons.calendar_view_month, 'شبكة التخطيط', '/manufacturing/planning'),
+                    _SidebarItem(
+                        Icons.insights, 'تقرير الفروقات', '/manufacturing/variance'),
+                  ],
+                ),
 
                 // ---- نقطة البيع (قسم مؤطَّر) ----
                 _buildPosSection(context),

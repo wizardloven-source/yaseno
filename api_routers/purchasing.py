@@ -4,6 +4,7 @@ from typing import List, Optional, Dict
 
 from fastapi import APIRouter, Depends, Query, status, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 
 from api_routers.shared import bootstrap, logger, ApiResponse, CreatePurchaseOrderRequest, get_current_user
 from core.application.security.authorization import get_current_user_context
@@ -273,3 +274,133 @@ async def return_purchase_order(
     except Exception as e:
         logger.error(f"Error returning purchase order: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+# =============================================================================
+# M3.3 — GRN ENTRY + 3-WAY MATCHING GRID
+# =============================================================================
+
+class GrnLineRequest(BaseModel):
+    product_code: str = Field(..., min_length=1)
+    qty: float = Field(..., gt=0)
+
+
+class CreateGrnRequest(BaseModel):
+    po_number: str = Field(..., min_length=1)
+    lines: List[GrnLineRequest] = Field(..., min_length=1)
+
+
+@router.post("/api/grns", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
+async def create_grn(request: CreateGrnRequest, current_user: dict = Depends(get_current_user)):
+    """GRN entry: receive explicit quantities against a posted PO.
+
+    Delegates to ``PurchasingFacade.receive`` which validates over-receipts,
+    writes ``grn_items`` + ``stock_movements`` and posts the accrual JE
+    (Dr 1030 / Cr 2110) in one UoW.
+    """
+    _ctx = get_current_user_context()
+    if not (_ctx and _ctx.has_permission("purchasing.receive_order")):
+        raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
+    try:
+        from core.application.purchasing.purchasing_facade import PurchasingFacade
+        facade = PurchasingFacade()
+        facade.ensure_schema()
+        result = facade.receive(
+            request.po_number,
+            [{"product_code": ln.product_code, "qty": ln.qty}
+             for ln in request.lines],
+        )
+        return ApiResponse(success=True, message="تم إنشاء إشعار استلام البضاعة",
+                           data=result)
+    except ValueError as e:
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+    except Exception as e:
+        logger.error(f"Error creating GRN: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.get("/api/grns", response_model=ApiResponse)
+async def list_grns(
+    po_number: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=1000),
+    current_user: dict = Depends(get_current_user),
+):
+    """List GRN lines (newest first), optionally filtered by PO number."""
+    try:
+        with bootstrap.uow() as uow:
+            q = ("SELECT grn_number, purchase_order_number, product_code, "
+                 "product_name, ordered_quantity, received_quantity, unit_price, "
+                 "extended_cost, currency, received_at, journal_entry_id "
+                 "FROM grn_items")
+            params: Dict[str, object] = {"lim": limit}
+            if po_number:
+                q += " WHERE purchase_order_number = :po"
+                params["po"] = po_number
+            q += " ORDER BY received_at DESC LIMIT :lim"
+            rows = uow.session.execute(text(q), params).mappings().all()
+            items = []
+            for r in rows:
+                d = dict(r)
+                for k in ("ordered_quantity", "received_quantity", "unit_price",
+                          "extended_cost"):
+                    d[k] = float(d[k])
+                d["received_at"] = (d["received_at"].isoformat()
+                                    if d["received_at"] else None)
+                items.append(d)
+        return ApiResponse(success=True, message="تم جلب إشعارات الاستلام",
+                           data={"items": items, "total": len(items)})
+    except Exception as e:
+        logger.error(f"Error listing GRNs: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.get("/api/purchase-matching", response_model=ApiResponse)
+async def purchase_matching_grid(current_user: dict = Depends(get_current_user)):
+    """3-way matching grid: PO vs GRN vs supplier invoice, one row per line."""
+    try:
+        with bootstrap.uow() as uow:
+            rows = uow.session.execute(text(
+                "SELECT si.number AS invoice_number, si.supplier_name, "
+                "si.match_status, si.status, po.number AS po_number, "
+                "sil.product_code, sil.product_name, "
+                "sil.quantity AS invoice_qty, sil.unit_price AS invoice_price, "
+                "pol.quantity AS po_qty, pol.unit_price AS po_price, "
+                "gri.received_quantity AS grn_qty, gri.unit_price AS grn_price "
+                "FROM supplier_invoices si "
+                "LEFT JOIN purchase_orders po ON po.id = si.purchase_order_id "
+                "LEFT JOIN supplier_invoice_lines sil ON sil.invoice_id = si.id "
+                "LEFT JOIN purchase_order_lines pol "
+                "  ON pol.order_id = si.purchase_order_id "
+                " AND pol.product_code = sil.product_code "
+                "LEFT JOIN LATERAL ("
+                "  SELECT received_quantity, unit_price FROM grn_items g "
+                "  WHERE g.purchase_order_id = si.purchase_order_id "
+                "    AND g.product_code = sil.product_code "
+                "  ORDER BY received_at DESC LIMIT 1) gri ON true "
+                "ORDER BY si.created_at DESC, sil.line_order"
+            )).mappings().all()
+            items = []
+            for r in rows:
+                d = dict(r)
+                for k in ("invoice_qty", "invoice_price", "po_qty", "po_price",
+                          "grn_qty", "grn_price"):
+                    d[k] = float(d[k]) if d[k] is not None else None
+                qty_ok = (d["po_qty"] is not None and d["grn_qty"] is not None
+                          and d["invoice_qty"] is not None
+                          and d["grn_qty"] == d["invoice_qty"]
+                          and d["po_qty"] == d["invoice_qty"])
+                price_ok = (d["po_price"] is not None and d["grn_price"] is not None
+                            and d["invoice_price"] is not None
+                            and d["grn_price"] == d["invoice_price"]
+                            and d["po_price"] == d["invoice_price"])
+                d["qty_match"] = qty_ok
+                d["price_match"] = price_ok
+                d["line_match"] = "matched" if (qty_ok and price_ok) else "mismatch"
+                items.append(d)
+        return ApiResponse(success=True, message="تم جلب جدول المطابقة الثلاثية",
+                           data={"items": items, "total": len(items)})
+    except Exception as e:
+        logger.error(f"Error building matching grid: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+

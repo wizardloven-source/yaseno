@@ -132,6 +132,13 @@ import 'package:ya_seen_erp_flutter/presentation/screens/currencies/currencies_s
 import 'package:ya_seen_erp_flutter/presentation/screens/sites/sites_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/centers/centers_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/projects/projects_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/projects/project_accounting_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/purchasing/grn_entry_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/purchasing/matching_grid_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/manufacturing/bom_editor_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/manufacturing/work_order_board_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/manufacturing/planning_grid_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/manufacturing/variance_report_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/branches/branches_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/roles/roles_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/widgets/main_shell.dart';
@@ -613,6 +620,45 @@ class AppRouter {
             path: '/projects',
             name: 'projects',
             builder: (context, state) => const ProjectsScreen(),
+          ),
+          GoRoute(
+            path: '/projects/:projectId/accounting',
+            name: 'project_accounting',
+            builder: (context, state) => ProjectAccountingScreen(
+              projectId: state.pathParameters['projectId']!,
+            ),
+          ),
+
+          // M3.3 / M3.5 — Purchasing receiving & Manufacturing (MRP)
+          GoRoute(
+            path: '/purchase/grn',
+            name: 'grn_entry',
+            builder: (context, state) => const GrnEntryScreen(),
+          ),
+          GoRoute(
+            path: '/purchase/matching',
+            name: 'purchase_matching',
+            builder: (context, state) => const MatchingGridScreen(),
+          ),
+          GoRoute(
+            path: '/manufacturing/boms',
+            name: 'bom_editor',
+            builder: (context, state) => const BomEditorScreen(),
+          ),
+          GoRoute(
+            path: '/manufacturing/work-orders',
+            name: 'work_orders',
+            builder: (context, state) => const WorkOrderBoardScreen(),
+          ),
+          GoRoute(
+            path: '/manufacturing/planning',
+            name: 'manufacturing_planning',
+            builder: (context, state) => const PlanningGridScreen(),
+          ),
+          GoRoute(
+            path: '/manufacturing/variance',
+            name: 'manufacturing_variance',
+            builder: (context, state) => const VarianceReportScreen(),
           ),
           GoRoute(
             path: '/branches',
