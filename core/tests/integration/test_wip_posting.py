@@ -140,3 +140,44 @@ class TestWipPosting:
         assert facade.wip_balance(project) == Decimal("-10000.00")
         assert len(_progress(project)) == 2
 
+
+
+class TestProgressBilling:
+    """Milestone billing schedule: amounts default to contract × percent,
+    cumulative billed is capped at contract, milestones are written to DB."""
+
+    def test_add_milestone_amounts_from_contract_percent(self, facade, project):
+        m1 = facade.add_milestone(project, "Foundation", 30)
+        sched = facade.billing_schedule(project)
+        names = {m["name"]: m for m in sched["milestones"]}
+        assert "Foundation" in names
+        # 30% of 100000 contract = 30000
+        assert Decimal(str(names["Foundation"]["billing_amount"])) == Decimal("30000.00")
+
+    def test_billing_schedule_totals(self, facade, project):
+        facade.add_milestone(project, "Structure", 40)
+        sched = facade.billing_schedule(project)
+        assert Decimal(str(sched["contract_amount"])) == Decimal("100000")
+        assert Decimal(str(sched["remaining"])) == Decimal("100000")  # nothing billed yet
+        assert len(sched["milestones"]) >= 2
+
+    def test_bill_milestone_marks_billed(self, facade, project):
+        m1 = facade.add_milestone(project, "Milestone-A", 30)
+        res = facade.bill_milestone(project, m1, "INV-001")
+        assert res["invoice_number"] == "INV-001"
+        assert Decimal(str(res["billed_to_date"])) == Decimal("30000.00")
+        sched = facade.billing_schedule(project)
+        assert Decimal(str(sched["billed_to_date"])) == Decimal("30000.00")
+
+    def test_billing_cap_enforced(self, facade, project):
+        """Cumulative billed cannot exceed the contract amount."""
+        m = facade.add_milestone(project, "Over-Cap", 90)  # 90000
+        with pytest.raises(ValueError):
+            facade.bill_milestone(project, m, "INV-CAP")  # 30000 + 90000 > 100000
+
+    def test_double_bill_rejected(self, facade, project):
+        m = facade.add_milestone(project, "Milestone-B", 20)
+        facade.bill_milestone(project, m, "INV-002")
+        with pytest.raises(ValueError):
+            facade.bill_milestone(project, m, "INV-002-again")
+
