@@ -1378,6 +1378,9 @@ class Bootstrap:
                     from core.infrastructure.db.migrations.m37_project_accounting import (
                         ensure_project_accounting_schema,
                     )
+                    from core.infrastructure.db.migrations.m38_hr_payroll import (
+                        ensure_hr_schema,
+                    )
                     from sqlalchemy import text
 
                     with self._session_factory.create_session() as uow_session:
@@ -1397,7 +1400,11 @@ class Bootstrap:
                         ensure_project_accounting_schema(uow_session)
                         uow_session.commit()
 
-                    print("\n[MT] M3.5/3.7 raw schema applied at startup")
+                        # M3.8 HR/payroll (employees, payruns, attendance, leave)
+                        ensure_hr_schema(uow_session)
+                        uow_session.commit()
+
+                    print("\n[MT] M3.5/3.7/3.8 raw schema applied at startup")
                 except Exception as e:
                     logger.warning(f"[MT] Startup schema applied (best-effort): {e}")
 
