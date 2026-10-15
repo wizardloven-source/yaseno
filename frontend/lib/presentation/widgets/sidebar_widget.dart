@@ -256,6 +256,18 @@ class SidebarWidget extends StatelessWidget {
                   ],
                 ),
 
+                // ---- الموارد البشرية (M3.8) ----
+                _buildCollapsibleSection(
+                  context,
+                  title: 'الموارد البشرية',
+                  icon: Icons.people,
+                  items: const [
+                    _SidebarItem(Icons.payments, 'الرواتب', '/hr/payroll'),
+                    _SidebarItem(Icons.schedule, 'الحضور والتوقيت', '/hr/timesheets'),
+                    _SidebarItem(Icons.event_busy, 'طلبات الإجازة', '/hr/leave-requests'),
+                  ],
+                ),
+
                 // ---- نقطة البيع (قسم مؤطَّر) ----
                 _buildPosSection(context),
 
@@ -298,6 +310,10 @@ class SidebarWidget extends StatelessWidget {
                       const _SidebarItem(Icons.store, 'فروع العملاء', '/branches'),
                     if (_canShow(context, ['system_config']))
                       const _SidebarItem(Icons.upload_file, 'مركز الاستيراد', '/import-center'),
+                    if (_canShow(context, ['system_config']))
+                      const _SidebarItem(Icons.table_view, 'معالج الاستيراد', '/interop/import'),
+                    if (_canShow(context, ['system_config']))
+                      const _SidebarItem(Icons.api, 'وحدة API', '/interop/api-console'),
                   ],
                 ),
 

@@ -139,6 +139,11 @@ import 'package:ya_seen_erp_flutter/presentation/screens/manufacturing/bom_edito
 import 'package:ya_seen_erp_flutter/presentation/screens/manufacturing/work_order_board_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/manufacturing/planning_grid_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/manufacturing/variance_report_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/hr/payroll_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/hr/timesheet_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/hr/leave_requests_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/interop/import_wizard_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/interop/api_console_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/branches/branches_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/roles/roles_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/widgets/main_shell.dart';
@@ -659,6 +664,35 @@ class AppRouter {
             path: '/manufacturing/variance',
             name: 'manufacturing_variance',
             builder: (context, state) => const VarianceReportScreen(),
+          ),
+
+          // M3.8 — HR / Payroll
+          GoRoute(
+            path: '/hr/payroll',
+            name: 'hr_payroll',
+            builder: (context, state) => const PayrollScreen(),
+          ),
+          GoRoute(
+            path: '/hr/timesheets',
+            name: 'hr_timesheets',
+            builder: (context, state) => const TimesheetScreen(),
+          ),
+          GoRoute(
+            path: '/hr/leave-requests',
+            name: 'hr_leave_requests',
+            builder: (context, state) => const LeaveRequestsScreen(),
+          ),
+
+          // M3.10 — Excel Interop
+          GoRoute(
+            path: '/interop/import',
+            name: 'interop_import',
+            builder: (context, state) => const ImportWizardScreen(),
+          ),
+          GoRoute(
+            path: '/interop/api-console',
+            name: 'interop_api_console',
+            builder: (context, state) => const ApiConsoleScreen(),
           ),
           GoRoute(
             path: '/branches',

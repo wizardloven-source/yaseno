@@ -117,3 +117,12 @@ export 'sales/picking_grid_screen.dart';
 export 'sales/shipping_board_screen.dart';
 export 'pos/pos_cart_screen.dart';
 export 'pos/pos_receipts_list_screen.dart';
+
+// HR / Payroll (M3.8)
+export 'hr/payroll_screen.dart';
+export 'hr/timesheet_screen.dart';
+export 'hr/leave_requests_screen.dart';
+
+// Excel Interop (M3.10)
+export 'interop/import_wizard_screen.dart';
+export 'interop/api_console_screen.dart';
