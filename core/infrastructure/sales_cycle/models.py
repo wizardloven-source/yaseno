@@ -11,7 +11,7 @@ from sqlalchemy.sql import func
 from enum import Enum as PyEnum
 import uuid
 
-from core.infrastructure.database.base import Base
+from core.infrastructure.db.models.account_model import Base
 
 
 class QuotationStatusEnum(str, PyEnum):

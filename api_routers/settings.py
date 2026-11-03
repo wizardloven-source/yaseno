@@ -1050,44 +1050,9 @@ async def update_all_settings(
 # CUSTOMER BRANCHES ENDPOINTS - نقاط نهاية فروع العملاء
 # =============================================================================
 
-@router.post("/api/customers/{customer_id}/branches", response_model=ApiResponse)
-async def create_customer_branch(
-    customer_id: str,
-    request: CreateBranchRequest,
-    current_user: dict = Depends(get_current_user),
-):
-    try:
-        from core.application.customer_branch.commands import CreateBranchCommand
-        from fastapi.encoders import jsonable_encoder
-        command_bus = bootstrap.container.resolve("command_bus")
-        command = CreateBranchCommand(
-            code=request.code,
-            name=request.name,
-            customer_id=customer_id,
-            customer_name=request.customer_name,
-            customer_code=request.customer_code,
-            street=request.street,
-            city=request.city,
-            country=request.country,
-            postal_code=request.postal_code,
-            email=request.email,
-            phone=request.phone,
-            mobile=request.mobile,
-            contact_person=request.contact_person,
-            latitude=request.latitude,
-            longitude=request.longitude,
-            tax_number=request.tax_number,
-            is_default=request.is_default,
-            notes=request.notes,
-            working_hours=request.working_hours,
-            branch_type=request.branch_type,
-            created_by=current_user["username"],
-        )
-        dto = command_bus.dispatch(command)
-        return ApiResponse(success=True, message="تم إنشاء فرع العميل بنجاح", data=jsonable_encoder(dto))
-    except Exception as e:
-        logger.error(f"Error creating customer branch: {e}", exc_info=True)
-        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+# ملاحظة: نقطة إنشاء فرع العميل مُسجّلة في api_routers/customers.py
+# (create_customer_branch) — تمت إزالة التعريف المكرر هنا لتفادي
+# Duplicate Operation ID في OpenAPI.
 
 
 @router.get("/api/branches", response_model=ApiResponse)

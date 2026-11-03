@@ -67,6 +67,32 @@ from .reconciliation_model import (
     ReconciliationMatchModel,
 )
 
+# ✅ نماذج إرجاع المبيعات (كانت مستبعدة من مركز النماذج — كانت الجداول تُنشأ
+# فقط عند استيراد المستودع، مما يسبب فشل CREATE TABLE)
+from .sales_return_model import (
+    SalesReturnModel,
+    SalesReturnLineModel,
+    CreditNoteModel,
+    CreditNoteLineModel,
+    DebitNoteModel,
+)
+
+# ✅ نماذج إرجاع المشتريات (كانت مستبعدة من مركز النماذج)
+from .purchase_return_model import (
+    PurchaseReturnModel,
+    PurchaseReturnItemModel,
+)
+
+# ✅ نماذج دورة المبيعات (عروض الأسعار / أوامر البيع / إشعارات التسليم)
+from ..sales_cycle.models import (
+    SalesQuotationModel,
+    QuotationItemModel,
+    SalesOrderModel,
+    OrderItemModel,
+    DeliveryNoteModel,
+    DeliveryItemModel,
+)
+
 # ✅ تصدير كل شيء
 __all__ = [
     # Base

@@ -477,6 +477,103 @@ class PostgresReturnRepository(IReturnRepository):
     # =========================================================================
     # الإحصائيات
     # =========================================================================
+
+    # =========================================================================
+    # عمليات واجهة IReturnRepository
+    # =========================================================================
+
+    def get_all(
+        self,
+        status: Optional[ReturnStatus] = None,
+        customer_id: Optional[str] = None,
+        original_invoice_id: Optional[str] = None,
+        date_from: Optional[datetime] = None,
+        date_to: Optional[datetime] = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> List[SalesReturn]:
+        """الحصول على جميع إرجاعات المبيعات مع الفلترة"""
+        query = select(SalesReturnModel).options(selectinload(SalesReturnModel.lines))
+
+        if customer_id:
+            query = query.where(SalesReturnModel.customer_id == customer_id)
+        if original_invoice_id:
+            query = query.where(SalesReturnModel.original_invoice_id == original_invoice_id)
+        if status:
+            status_map = {
+                ReturnStatus.DRAFT: "draft",
+                ReturnStatus.SUBMITTED: "submitted",
+                ReturnStatus.APPROVED: "approved",
+                ReturnStatus.REJECTED: "rejected",
+                ReturnStatus.RECEIVED: "received",
+                ReturnStatus.INSPECTED: "inspected",
+                ReturnStatus.COMPLETED: "completed",
+                ReturnStatus.CANCELLED: "cancelled",
+            }
+            query = query.where(SalesReturnModel.status == status_map[status])
+        if date_from:
+            query = query.where(SalesReturnModel.return_date >= date_from)
+        if date_to:
+            query = query.where(SalesReturnModel.return_date <= date_to)
+
+        query = query.order_by(desc(SalesReturnModel.return_date)).limit(limit).offset(offset)
+        models = self._session.execute(query).scalars().all()
+        return [_model_to_domain(m) for m in models]
+
+    def delete(self, return_id: ReturnId) -> bool:
+        """حذف إرجاع مبيعات"""
+        model = self._session.execute(
+            select(SalesReturnModel).where(SalesReturnModel.id == return_id.value)
+        ).scalar_one_or_none()
+
+        if not model:
+            return False
+
+        self._session.delete(model)
+        return True
+
+    def count(
+        self,
+        status: Optional[ReturnStatus] = None,
+        customer_id: Optional[str] = None,
+    ) -> int:
+        """عد إرجاعات المبيعات"""
+        query = select(func.count(SalesReturnModel.id))
+        if customer_id:
+            query = query.where(SalesReturnModel.customer_id == customer_id)
+        if status:
+            status_map = {
+                ReturnStatus.DRAFT: "draft",
+                ReturnStatus.SUBMITTED: "submitted",
+                ReturnStatus.APPROVED: "approved",
+                ReturnStatus.REJECTED: "rejected",
+                ReturnStatus.RECEIVED: "received",
+                ReturnStatus.INSPECTED: "inspected",
+                ReturnStatus.COMPLETED: "completed",
+                ReturnStatus.CANCELLED: "cancelled",
+            }
+            query = query.where(SalesReturnModel.status == status_map[status])
+        return int(self._session.execute(query).scalar_one_or_none() or 0)
+
+    def get_next_sequence(self) -> int:
+        """الحصول على الرقم التسلسلي التالي للسنة الحالية"""
+        clock = get_clock()
+        current_year = clock.now().year
+        result = self._session.execute(
+            select(func.max(SalesReturnModel.number))
+            .where(SalesReturnModel.number.like(f"SR-{current_year}-%"))
+        ).scalar_one_or_none()
+
+        if result:
+            parts = result.split("-")
+            if len(parts) == 3:
+                try:
+                    return int(parts[2]) + 1
+                except ValueError:
+                    return 1
+        return 1
+
+
     
     def get_statistics(self, filter: ReturnFilter) -> ReturnStatistics:
         """الحصول على إحصائيات عمليات الإرجاع"""

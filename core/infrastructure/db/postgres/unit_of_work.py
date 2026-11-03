@@ -110,6 +110,13 @@ from .center_repository import (
 
 # مستودعات الأصول الثابتة
 from .fixed_asset_repository import PostgresFixedAssetRepository
+from .sales_return_repository import PostgresReturnRepository
+from .purchase_return_repository import PostgresPurchaseReturnRepository
+from ...sales_cycle.postgres_repositories import (
+    PostgresQuotationRepository,
+    PostgresSalesOrderRepository,
+    PostgresDeliveryNoteRepository,
+)
 
 # استيراد جميع النماذج لضمان تسجيلها في Base.metadata
 from ..models.account_model import Base
@@ -472,6 +479,65 @@ class SessionFactory:
                                 logger.info(f"✅ Schema upgrade: {table}.{col} -> NUMERIC(18,3)")
                         except Exception as e:
                             logger.warning(f"⏭️ Amount precision upgrade skipped {table}.{col}: {e}")
+
+                # ترقية أنواع الـ ENUM المتعارضة (Idempotent):
+                # كانت أعمدة payments.payment_type و financial_statements.period_type
+                # تتشارك اسم نوع ENUM مع جداول أخرى بقيم مختلفة، مما يسبب تعارضاً.
+                # ننشئ نوعاً مخصصاً لكل عمود ونحوّل العمود إليه.
+                enum_upgrades = [
+                    (
+                        "payment_operation_type_enum",
+                        ["receive", "pay", "transfer"],
+                        "payments",
+                        "payment_type",
+                    ),
+                    (
+                        "statement_period_type_enum",
+                        ["monthly", "quarterly", "yearly", "custom"],
+                        "financial_statements",
+                        "period_type",
+                    ),
+                ]
+                for type_name, values, table, column in enum_upgrades:
+                    try:
+                        exists = conn.execute(
+                            text(
+                                "SELECT 1 FROM pg_type WHERE typname = :n"
+                            ),
+                            {"n": type_name},
+                        ).scalar()
+                        if not exists:
+                            labels = ", ".join(f"'{v}'" for v in values)
+                            conn.execute(
+                                text(f"CREATE TYPE {type_name} AS ENUM ({labels})")
+                            )
+                            conn.commit()
+                            applied.append(f"type {type_name}")
+                            logger.info(f"✅ Schema upgrade: created enum {type_name}")
+
+                        current_type = conn.execute(
+                            text(
+                                "SELECT udt_name FROM information_schema.columns "
+                                "WHERE table_name=:t AND column_name=:c"
+                            ),
+                            {"t": table, "c": column},
+                        ).scalar()
+                        if current_type and current_type != type_name:
+                            conn.execute(
+                                text(
+                                    f"ALTER TABLE {table} ALTER COLUMN {column} "
+                                    f"TYPE {type_name} USING {column}::text::{type_name}"
+                                )
+                            )
+                            conn.commit()
+                            applied.append(f"{table}.{column}->{type_name}")
+                            logger.info(
+                                f"✅ Schema upgrade: {table}.{column} -> {type_name}"
+                            )
+                    except Exception as e:
+                        logger.warning(
+                            f"⏭️ Enum upgrade skipped {table}.{column}: {e}"
+                        )
         except Exception as e:
             logger.error(f"❌ Schema upgrade failed: {e}")
         return applied
@@ -562,6 +628,15 @@ class PostgresUnitOfWork(IUnitOfWork):
 
         # مستودع الأصول الثابتة
         self._fixed_asset_repo: Optional[PostgresFixedAssetRepository] = None
+
+        # مستودعات الإرجاعات (مبيعات / مشتريات)
+        self._sales_return_repo: Optional[PostgresReturnRepository] = None
+        self._purchase_return_repo: Optional[PostgresPurchaseReturnRepository] = None
+
+        # مستودعات دورة المبيعات (عروض / أوامر / تسليم)
+        self._quotation_repo: Optional[PostgresQuotationRepository] = None
+        self._sales_order_repo: Optional[PostgresSalesOrderRepository] = None
+        self._delivery_note_repo: Optional[PostgresDeliveryNoteRepository] = None
     
     # =========================================================================
     # إدارة دورة الحياة
@@ -598,6 +673,8 @@ class PostgresUnitOfWork(IUnitOfWork):
             '_reconciliation_repo', '_customer_branch_repo', '_report_repo',
             '_notification_repo', '_notification_pref_repo', '_fixed_asset_repo',
             '_financial_statement_repo', '_transfer_repo', '_branch_repo',
+            '_sales_return_repo', '_purchase_return_repo',
+            '_quotation_repo', '_sales_order_repo', '_delivery_note_repo',
         ]
         for attr in repo_attrs:
             if hasattr(self, attr):
@@ -996,6 +1073,49 @@ class PostgresUnitOfWork(IUnitOfWork):
         if self._fixed_asset_repo is None:
             self._fixed_asset_repo = PostgresFixedAssetRepository(self.session)
         return self._fixed_asset_repo
+
+    # =========================================================================
+    # ✅ مستودعات الإرجاعات (Returns)
+    # =========================================================================
+
+    @property
+    def sales_returns(self) -> PostgresReturnRepository:
+        """مستودع إرجاعات المبيعات"""
+        if self._sales_return_repo is None:
+            self._sales_return_repo = PostgresReturnRepository(self.session)
+        return self._sales_return_repo
+
+    @property
+    def purchase_returns(self) -> PostgresPurchaseReturnRepository:
+        """مستودع إرجاعات المشتريات"""
+        if self._purchase_return_repo is None:
+            self._purchase_return_repo = PostgresPurchaseReturnRepository(self.session)
+        return self._purchase_return_repo
+
+    # =========================================================================
+    # ✅ مستودعات دورة المبيعات (Sales Cycle)
+    # =========================================================================
+
+    @property
+    def quotations(self) -> PostgresQuotationRepository:
+        """مستودع عروض الأسعار"""
+        if self._quotation_repo is None:
+            self._quotation_repo = PostgresQuotationRepository(self.session)
+        return self._quotation_repo
+
+    @property
+    def sales_orders(self) -> PostgresSalesOrderRepository:
+        """مستودع أوامر البيع"""
+        if self._sales_order_repo is None:
+            self._sales_order_repo = PostgresSalesOrderRepository(self.session)
+        return self._sales_order_repo
+
+    @property
+    def delivery_notes(self) -> PostgresDeliveryNoteRepository:
+        """مستودع إشعارات التسليم"""
+        if self._delivery_note_repo is None:
+            self._delivery_note_repo = PostgresDeliveryNoteRepository(self.session)
+        return self._delivery_note_repo
 
     # =========================================================================
     # دوال مساعدة

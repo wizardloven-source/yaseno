@@ -18,7 +18,7 @@ from core.application.funds.commands import (
 )
 from core.domain.funds.entities import BankStatement, BankReconciliation
 from core.domain.funds.interfaces import IBankReconciliationRepository
-from core.infrastructure.db.uow import IUnitOfWork
+from core.domain.accounting.interfaces import IUnitOfWork
 
 
 class ImportBankStatementHandler:

@@ -677,6 +677,7 @@ class PurchaseReturn:
     shipped_by: Optional[str] = None
     received_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
+    completed_by: Optional[str] = None
     rejected_at: Optional[datetime] = None
     cancelled_at: Optional[datetime] = None
     
@@ -809,7 +810,12 @@ class PurchaseReturn:
             approved_by=approved_by
         ))
     
-    def ship(self, shipped_by: str, tracking_number: Optional[str] = None) -> None:
+    def ship(
+        self,
+        shipped_by: str,
+        tracking_number: Optional[str] = None,
+        shipping_method: Optional[str] = None,
+    ) -> None:
         """شحن الإرجاع للمورد"""
         if not self.can_ship:
             raise InvalidPurchaseReturnStatusError(
@@ -823,6 +829,8 @@ class PurchaseReturn:
         self.shipped_by = shipped_by
         if tracking_number:
             self.tracking_number = tracking_number
+        if shipping_method:
+            self.shipping_method = shipping_method
         
         from .events import PurchaseReturnShippedEvent
         self._events.append(PurchaseReturnShippedEvent(
@@ -832,7 +840,11 @@ class PurchaseReturn:
             tracking_number=tracking_number
         ))
     
-    def receive_by_supplier(self, received_at: Optional[datetime] = None) -> None:
+    def receive_by_supplier(
+        self,
+        received_at: Optional[datetime] = None,
+        received_by: Optional[str] = None,
+    ) -> None:
         """تأكيد استلام المورد للإرجاع"""
         if self.status not in [PurchaseReturnStatus.SHIPPED, PurchaseReturnStatus.APPROVED]:
             raise InvalidPurchaseReturnStatusError(
@@ -851,7 +863,12 @@ class PurchaseReturn:
             received_at=self.received_at
         ))
     
-    def complete(self, debit_note_id: str) -> None:
+    def complete(
+        self,
+        debit_note_id: Optional[str] = None,
+        completed_by: Optional[str] = None,
+        auto_create_debit_note: bool = False,
+    ) -> None:
         """
         إكمال الإرجاع وإنشاء مذكرة مدين
         
@@ -867,6 +884,7 @@ class PurchaseReturn:
         
         self.status = PurchaseReturnStatus.COMPLETED
         self.completed_at = utc_now()
+        self.completed_by = completed_by
         self.debit_note_id = debit_note_id
         
         from .events import PurchaseReturnCompletedEvent
@@ -898,7 +916,7 @@ class PurchaseReturn:
             rejected_by=rejected_by
         ))
     
-    def cancel(self, reason: str) -> None:
+    def cancel(self, reason: str, cancelled_by: Optional[str] = None) -> None:
         """إلغاء الإرجاع"""
         if self.status in [PurchaseReturnStatus.COMPLETED, PurchaseReturnStatus.REJECTED]:
             raise InvalidPurchaseReturnStatusError(

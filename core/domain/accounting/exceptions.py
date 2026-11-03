@@ -192,6 +192,32 @@ class ClosedPeriodError(AccountingError):
         super().__init__(message, details)
 
 
+class PeriodClosedModificationError(ClosedPeriodError):
+    """
+    يُرفع عند محاولة تعديل أو إدراج قيد في فترة مالية مغلقة.
+
+    يتقبل رسالة جاهزة (message) ليتيح لواجهات الـ Aggregates تمرير نص
+    الامتثال الخاص بها، مع البقاء ضمن عائلة ClosedPeriodError.
+    """
+    code = "ACC-013"
+
+    def __init__(self, message: str, details: Optional[Dict[str, Any]] = None):
+        AccountingError.__init__(self, message, details)
+        self.period_name = None
+        self.entry_date = None
+
+
+class FiscalPeriodValidationError(AccountingError):
+    """
+    يُرفع عند فشل التحقق من صحة بيانات الفترة المالية
+    (مثل تسلسل التواريخ غير الصحيح).
+    """
+    code = "ACC-014"
+
+    def __init__(self, message: str, details: Optional[Dict[str, Any]] = None):
+        super().__init__(message, details)
+
+
 # ==============================================================================
 # ========== REVERSAL ERRORS (أخطاء القيود العكسية والتسويات) =================
 # ==============================================================================
@@ -427,6 +453,8 @@ __all__ = [
     "NotPostedError",
     "PostedEntryModificationError",
     "ClosedPeriodError",
+    "PeriodClosedModificationError",
+    "FiscalPeriodValidationError",
     
     # Reversal
     "CannotReverseUnpostedError",

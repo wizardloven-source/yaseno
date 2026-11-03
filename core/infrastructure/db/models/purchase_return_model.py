@@ -9,11 +9,7 @@ from sqlalchemy import Column, String, Integer, Numeric, Date, DateTime, Foreign
 from sqlalchemy.orm import relationship
 import enum
 
-from sqlalchemy.orm import DeclarativeBase
-
-class Base(DeclarativeBase):
-    """Base class for all database models"""
-    pass
+from .account_model import Base
 
 
 class ReturnCondition(str, enum.Enum):
@@ -43,8 +39,9 @@ class PurchaseReturnModel(Base):
     return_date = Column(Date, nullable=False, default=date.today)
     
     # الحالة
-    status = Column(SQLEnum("draft", "submitted", "approved", "shipped", 
-                           "received_by_supplier", "completed", "rejected", "cancelled"),
+    status = Column(SQLEnum("draft", "submitted", "approved", "shipped",
+                           "received_by_supplier", "completed", "rejected", "cancelled",
+                           name="purchase_return_status_enum"),
                     nullable=False, default="draft")
     
     # المبالغ المالية
@@ -96,7 +93,7 @@ class PurchaseReturnItemModel(Base):
     
     # سبب الإرجاع وحالة الصنف
     reason = Column(Text, nullable=True)
-    condition = Column(SQLEnum(ReturnCondition), nullable=False, default=ReturnCondition.GOOD)
+    condition = Column(SQLEnum(ReturnCondition, name="purchase_return_condition_enum"), nullable=False, default=ReturnCondition.GOOD)
     
     # تتبع الدُفعات والأرقام التسلسلية
     batch_number = Column(String(50), nullable=True)

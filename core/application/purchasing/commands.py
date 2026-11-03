@@ -1,5 +1,6 @@
 # core/application/purchasing/commands.py
 """
+Purchase Order Commands & Queries - أوامر واستعلامات أوامر الشراء
 Purchase Return Commands - أوامر إرجاع المشتريات
 
 ✅ محدث: دعم كامل لدورة حياة إرجاع المشتريات
@@ -11,6 +12,127 @@ from decimal import Decimal
 from datetime import datetime
 from typing import Optional, List, Any
 
+
+# ============================================================================
+# Purchase Order Commands - أوامر أوامر الشراء
+# ============================================================================
+
+@dataclass
+class CreatePurchaseOrderCommand:
+    """أمر إنشاء أمر شراء جديد"""
+    supplier_id: str
+    supplier_name: str = ""
+    site_id: Optional[str] = None
+    site_name: Optional[str] = None
+    currency: str = "USD"
+    payment_terms: str = "net_30"
+    expected_delivery_date: Optional[datetime] = None
+    notes: str = ""
+
+
+@dataclass
+class AddPurchaseLineCommand:
+    """أمر إضافة سطر إلى أمر شراء"""
+    order_id: str
+    product_code: str
+    product_name: str
+    quantity: Decimal
+    unit_price: Decimal
+    currency: str = "USD"
+    notes: str = ""
+
+
+@dataclass
+class UpdatePurchaseLineCommand:
+    """أمر تحديث سطر في أمر شراء"""
+    order_id: str
+    line_id: str
+    quantity: Decimal
+    unit_price: Decimal
+    notes: str = ""
+
+
+@dataclass
+class RemovePurchaseLineCommand:
+    """أمر حذف سطر من أمر شراء"""
+    order_id: str
+    line_id: str
+
+
+@dataclass
+class ClearPurchaseLinesCommand:
+    """أمر حذف جميع أسطر أمر شراء"""
+    order_id: str
+
+
+@dataclass
+class PostPurchaseOrderCommand:
+    """أمر ترحيل أمر شراء"""
+    order_id: str
+    posted_by: str = ""
+
+
+@dataclass
+class DeleteDraftPurchaseOrderCommand:
+    """أمر حذف أمر شراء مسودة"""
+    order_id: str
+
+
+@dataclass
+class ReceivePurchaseLineCommand:
+    """أمر استلام سطر من أمر الشراء"""
+    order_id: str
+    line_id: str
+    quantity: Decimal
+    location: Optional[str] = None
+    batch_number: Optional[str] = None
+    serial_numbers: List[str] = field(default_factory=list)
+    expiry_date: Optional[datetime] = None
+
+
+@dataclass
+class ReceivePurchaseOrderCommand:
+    """أمر استلام جميع بنود أمر الشراء دفعة واحدة"""
+    order_id: str
+    batch_numbers: dict = field(default_factory=dict)
+    serial_numbers: dict = field(default_factory=dict)
+    expiry_dates: dict = field(default_factory=dict)
+    locations: dict = field(default_factory=dict)
+
+
+# ============================================================================
+# Purchase Order Queries - استعلامات أوامر الشراء
+# ============================================================================
+
+@dataclass
+class GetPurchaseOrderQuery:
+    """استعلام جلب أمر شراء واحد"""
+    order_id: str
+
+
+@dataclass
+class ListPurchaseOrdersQuery:
+    """استعلام قائمة أوامر الشراء"""
+    supplier_id: Optional[str] = None
+    status: Optional[str] = None
+    from_date: Optional[datetime] = None
+    to_date: Optional[datetime] = None
+    limit: int = 50
+    offset: int = 0
+
+
+@dataclass
+class GetSupplierOrdersQuery:
+    """استعلام جلب أوامر شراء مورد محدد"""
+    supplier_id: str
+    status: Optional[str] = None
+    limit: int = 50
+    offset: int = 0
+
+
+# ============================================================================
+# Purchase Return Commands - أوامر إرجاع المشتريات
+# ============================================================================
 
 @dataclass
 class PurchaseReturnItemCommand:

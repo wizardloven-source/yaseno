@@ -4,7 +4,7 @@ Cache Middleware - التخزين المؤقت للاستعلامات
 مستخرج من infrastructure/messaging/middleware.py
 """
 
-from typing import Any, Dict, Optional, Callable
+from typing import Any, Dict, List, Optional, Callable
 import logging
 from functools import lru_cache
 import hashlib

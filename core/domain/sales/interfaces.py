@@ -241,13 +241,17 @@ class ReturnFilter:
         customer_id: Optional[str] = None,
         original_invoice_id: Optional[str] = None,
         date_from: Optional[datetime] = None,
-        date_to: Optional[datetime] = None
+        date_to: Optional[datetime] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
     ):
         self.status = status
         self.customer_id = customer_id
         self.original_invoice_id = original_invoice_id
         self.date_from = date_from
         self.date_to = date_to
+        self.limit = limit
+        self.offset = offset
 
 
 class ReturnStatistics:

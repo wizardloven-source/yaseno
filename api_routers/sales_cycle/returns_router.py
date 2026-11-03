@@ -10,68 +10,44 @@ from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Depends, status, HTTPException
+from pydantic import BaseModel, Field
 from starlette.status import HTTP_201_CREATED
 
 from api_routers.shared import bootstrap, logger, ApiResponse, get_current_user
 from core.application.security.authorization import get_current_user_context
 
-router = APIRouter(prefix="/sales-returns", tags=["sales_returns"])
+router = APIRouter(prefix="", tags=["sales_returns"])
 
 
 # =============================================================================
 # Request Models
 # =============================================================================
 
-class ReturnItemRequest:
+class ReturnItemRequest(BaseModel):
     """طلب صنف إرجاع"""
-    def __init__(
-        self,
-        product_code: str,
-        product_name: str,
-        quantity: float,
-        unit_price: float,
-        reason: Optional[str] = None,
-        condition: str = "good",
-        discount_percent: float = 0.0,
-        tax_rate: float = 0.0,
-        notes: Optional[str] = None,
-    ):
-        self.product_code = product_code
-        self.product_name = product_name
-        self.quantity = quantity
-        self.unit_price = unit_price
-        self.reason = reason
-        self.condition = condition
-        self.discount_percent = discount_percent
-        self.tax_rate = tax_rate
-        self.notes = notes
+    product_code: str
+    product_name: str
+    quantity: float
+    unit_price: float
+    reason: Optional[str] = None
+    condition: str = "good"
+    discount_percent: float = 0.0
+    tax_rate: float = 0.0
+    notes: Optional[str] = None
 
 
-class CreateSalesReturnRequest:
+class CreateSalesReturnRequest(BaseModel):
     """طلب إنشاء إرجاع مبيعات"""
-    def __init__(
-        self,
-        customer_id: str,
-        customer_name: str,
-        original_invoice_id: Optional[str] = None,
-        original_invoice_number: Optional[str] = None,
-        original_delivery_id: Optional[str] = None,
-        return_date: Optional[str] = None,
-        currency: str = "USD",
-        items: List[ReturnItemRequest] = None,
-        reason: Optional[str] = None,
-        notes: Optional[str] = None,
-    ):
-        self.customer_id = customer_id
-        self.customer_name = customer_name
-        self.original_invoice_id = original_invoice_id
-        self.original_invoice_number = original_invoice_number
-        self.original_delivery_id = original_delivery_id
-        self.return_date = return_date
-        self.currency = currency
-        self.items = items or []
-        self.reason = reason
-        self.notes = notes
+    customer_id: str
+    customer_name: str
+    original_invoice_id: Optional[str] = None
+    original_invoice_number: Optional[str] = None
+    original_delivery_id: Optional[str] = None
+    return_date: Optional[str] = None
+    currency: str = "USD"
+    items: List[ReturnItemRequest] = Field(default_factory=list)
+    reason: Optional[str] = None
+    notes: Optional[str] = None
 
 
 # =============================================================================

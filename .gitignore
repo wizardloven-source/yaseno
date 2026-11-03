@@ -24,4 +24,9 @@ nosetests.xml
 coverage.xml
 *.cover
 *.log
-```
+
+# Secrets — لا تُرفع أبداً
+.jwt_secret
+*.pem
+*.key
+.env

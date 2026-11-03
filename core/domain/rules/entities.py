@@ -10,10 +10,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any, Set
 from decimal import Decimal
+from uuid import uuid4
 
 from .value_objects import (
     RuleId, RuleCode, RuleOrder, RuleType, RulePriority,
-    RuleCondition, RuleAction, JournalTemplate,
+    RuleCondition, RuleAction, JournalTemplate, JournalLineTemplate,
     RuleConditionType, RuleOperator, RuleActionType
 )
 

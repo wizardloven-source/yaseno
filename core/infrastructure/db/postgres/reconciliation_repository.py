@@ -16,6 +16,7 @@ from core.domain.accounting.reconciliation_interfaces import (
     IBankStatementRepository,
     IReconciliationRepository
 )
+from core.domain.shared.value_objects import AccountCode, Money
 from core.infrastructure.db.models.reconciliation_model import (
     BankStatementModel,
     ReconciliationModel,
@@ -60,12 +61,12 @@ class PostgresBankStatementRepository(IBankStatementRepository):
     def _to_domain(self, model: BankStatementModel) -> BankStatement:
         return BankStatement(
             id=str(model.id),
-            account_code=model.account_code,
+            account_code=AccountCode(model.account_code),
             bank_name=model.bank_name,
             account_number=model.account_number,
             statement_date=model.statement_date,
-            opening_balance=model.opening_balance,
-            closing_balance=model.closing_balance,
+            opening_balance=Money(model.opening_balance, model.currency),
+            closing_balance=Money(model.closing_balance, model.currency),
             currency=model.currency,
             file_name=model.file_name,
             uploaded_by=model.uploaded_by

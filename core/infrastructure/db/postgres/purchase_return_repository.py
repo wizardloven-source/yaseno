@@ -1,276 +1,290 @@
 """
 مستودع إرجاع المشتريات - PostgreSQL Implementation
 يعمل كطبقة وصول للبيانات لإرجاعات المشتريات
+
+ملاحظة معمارية: النظام بالكامل متزامن (Sync SQLAlchemy Session) عبر
+PostgresUnitOfWork. تمت مواءمة هذا المستودع مع الواجهة IPurchaseReturnRepository
+(متزامنة) بدلاً من AsyncSession.
 """
+from datetime import date, datetime
+from decimal import Decimal
 from typing import List, Optional
-from datetime import date
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, delete
-from sqlalchemy.orm import selectinload
+
+from sqlalchemy import select, func, desc
+from sqlalchemy.orm import Session, selectinload
 
 from core.domain.purchasing.entities import PurchaseReturn, PurchaseReturnItem
 from core.domain.purchasing.value_objects import (
     PurchaseReturnId, PurchaseReturnNumber, PurchaseReturnStatus,
-    DebitNoteId
 )
 from core.domain.purchasing.interfaces import IPurchaseReturnRepository
+from core.domain.shared.value_objects import Money
 from core.infrastructure.db.models.purchase_return_model import (
-    PurchaseReturnModel, PurchaseReturnItemModel
+    PurchaseReturnModel, PurchaseReturnItemModel, ReturnCondition,
 )
-from core.infrastructure.db.postgres.unit_of_work import PostgresUnitOfWork
 
 
 class PostgresPurchaseReturnRepository(IPurchaseReturnRepository):
     """تنفيذ مستودع إرجاع المشتريات باستخدام PostgreSQL"""
 
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: Session):
         self.session = session
 
-    async def add(self, purchase_return: PurchaseReturn) -> None:
-        """إضافة إرجاع مشتريات جديد"""
-        model = PurchaseReturnModel(
-            id=str(purchase_return.id.value),
-            return_number=purchase_return.return_number.value,
-            supplier_code=purchase_return.supplier_code,
-            supplier_name=purchase_return.supplier_name,
-            original_po_number=purchase_return.original_po_number,
-            original_invoice_id=purchase_return.original_invoice_id,
-            return_date=purchase_return.return_date,
-            status=purchase_return.status.value,
-            subtotal=purchase_return.subtotal.amount,
-            discount_amount=purchase_return.discount_amount.amount if purchase_return.discount_amount else None,
-            discount_percent=purchase_return.discount_percent,
-            tax_amount=purchase_return.tax_amount.amount if purchase_return.tax_amount else None,
-            tax_rate=purchase_return.tax_rate,
-            total_amount=purchase_return.total_amount.amount,
-            currency=purchase_return.currency,
-            notes=purchase_return.notes,
-            shipping_method=purchase_return.shipping_method,
-            tracking_number=purchase_return.tracking_number,
-            debit_note_id=str(purchase_return.debit_note_id.value) if purchase_return.debit_note_id else None,
-            created_by=purchase_return.created_by,
-            created_at=purchase_return.created_at,
-            version=purchase_return.version
+    # =========================================================================
+    # التحويل من المجال إلى النموذج
+    # =========================================================================
+
+    def _apply_to_model(self, model: PurchaseReturnModel, purchase_return: PurchaseReturn) -> None:
+        """تحديث حقول النموذج من كيان المجال"""
+        model.return_number = str(purchase_return.number) if purchase_return.number else None
+        model.supplier_code = purchase_return.supplier_id or ""
+        model.supplier_name = purchase_return.supplier_name or ""
+        model.original_po_number = purchase_return.purchase_order_number
+        model.original_invoice_id = (
+            str(purchase_return.purchase_order_id)
+            if purchase_return.purchase_order_id else None
         )
-        
-        # إضافة الأصناف
-        for item in purchase_return.items:
-            item_model = PurchaseReturnItemModel(
+        model.return_date = (
+            purchase_return.date.date()
+            if isinstance(purchase_return.date, datetime) else purchase_return.date
+        )
+        model.status = purchase_return.status.value
+        model.subtotal = purchase_return.subtotal.amount
+        model.discount_amount = purchase_return.total_discount.amount
+        model.discount_percent = Decimal('0')
+        model.tax_amount = purchase_return.total_tax.amount
+        model.tax_rate = Decimal('0')
+        model.total_amount = purchase_return.total_amount.amount
+        model.currency = purchase_return.currency
+        model.notes = purchase_return.notes
+        model.shipping_method = purchase_return.shipping_method
+        model.tracking_number = purchase_return.tracking_number
+        model.debit_note_id = (
+            str(purchase_return.debit_note_id) if purchase_return.debit_note_id else None
+        )
+        model.created_by = purchase_return.created_by or "system"
+        model.version = purchase_return.version
+
+    def _rebuild_items(self, model: PurchaseReturnModel, purchase_return: PurchaseReturn) -> None:
+        """إعادة بناء أصناف الإرجاع"""
+        model.items.clear()
+        for item in purchase_return.lines:
+            condition = item.condition
+            if not isinstance(condition, ReturnCondition):
+                condition = ReturnCondition(condition or "good")
+            model.items.append(PurchaseReturnItemModel(
                 product_code=item.product_code,
                 product_name=item.product_name,
-                quantity=item.quantity.value,
-                unit=item.unit,
+                quantity=item.quantity,
+                unit="",
                 unit_price=item.unit_price.amount,
                 reason=item.reason,
-                condition=item.condition.value,
+                condition=condition,
                 batch_number=item.batch_number,
-                serial_number=item.serial_number,
-                expiry_date=item.expiry_date,
+                serial_number=(item.serial_numbers[0] if item.serial_numbers else None),
+                expiry_date=None,
                 discount_percent=item.discount_percent,
-                discount_amount=item.discount_amount.amount if item.discount_amount else None,
+                discount_amount=item.discount_amount.amount,
                 tax_rate=item.tax_rate,
-                tax_amount=item.tax_amount.amount if item.tax_amount else None,
+                tax_amount=item.tax_amount.amount,
                 subtotal=item.subtotal.amount,
-                total_with_tax=item.total_with_tax.amount
-            )
-            model.items.append(item_model)
-        
-        self.session.add(model)
-        await self.session.flush()
+                total_with_tax=item.total_with_tax.amount,
+            ))
 
-    async def get_by_id(self, return_id: PurchaseReturnId) -> Optional[PurchaseReturn]:
+    # =========================================================================
+    # عمليات واجهة IPurchaseReturnRepository
+    # =========================================================================
+
+    def save(self, return_obj: PurchaseReturn) -> None:
+        """حفظ إرجاع مشتريات (جديد أو محدث)"""
+        if return_obj.number is None:
+            return_obj.number = self.get_next_number()
+
+        existing = self.session.execute(
+            select(PurchaseReturnModel)
+            .options(selectinload(PurchaseReturnModel.items))
+            .where(PurchaseReturnModel.id == str(return_obj.id.value))
+        ).scalar_one_or_none()
+
+        if existing is None:
+            model = PurchaseReturnModel(id=str(return_obj.id.value))
+            self._apply_to_model(model, return_obj)
+            self._rebuild_items(model, return_obj)
+            self.session.add(model)
+        else:
+            self._apply_to_model(existing, return_obj)
+            self._rebuild_items(existing, return_obj)
+            existing.updated_at = datetime.utcnow()
+
+        self.session.flush()
+
+    def get_by_id(self, return_id: PurchaseReturnId) -> Optional[PurchaseReturn]:
         """الحصول على إرجاع مشتريات بالمعرف"""
-        stmt = select(PurchaseReturnModel).where(
-            PurchaseReturnModel.id == str(return_id.value)
-        ).options(selectinload(PurchaseReturnModel.items))
-        
-        result = await self.session.execute(stmt)
-        model = result.scalar_one_or_none()
-        
-        if not model:
-            return None
-        
-        return self._model_to_entity(model)
+        model = self.session.execute(
+            select(PurchaseReturnModel)
+            .options(selectinload(PurchaseReturnModel.items))
+            .where(PurchaseReturnModel.id == str(return_id.value))
+        ).scalar_one_or_none()
+        return self._model_to_entity(model) if model else None
 
-    async def get_by_number(self, return_number: PurchaseReturnNumber) -> Optional[PurchaseReturn]:
+    def get_by_number(self, number: PurchaseReturnNumber) -> Optional[PurchaseReturn]:
         """الحصول على إرجاع مشتريات بالرقم"""
-        stmt = select(PurchaseReturnModel).where(
-            PurchaseReturnModel.return_number == return_number.value
-        ).options(selectinload(PurchaseReturnModel.items))
-        
-        result = await self.session.execute(stmt)
-        model = result.scalar_one_or_none()
-        
-        if not model:
-            return None
-        
-        return self._model_to_entity(model)
+        model = self.session.execute(
+            select(PurchaseReturnModel)
+            .options(selectinload(PurchaseReturnModel.items))
+            .where(PurchaseReturnModel.return_number == str(number))
+        ).scalar_one_or_none()
+        return self._model_to_entity(model) if model else None
 
-    async def get_by_status(self, status: PurchaseReturnStatus) -> List[PurchaseReturn]:
-        """الحصول على إرجاعات مشتريات حسب الحالة"""
-        stmt = select(PurchaseReturnModel).where(
-            PurchaseReturnModel.status == status.value
-        ).options(selectinload(PurchaseReturnModel.items))
-        
-        result = await self.session.execute(stmt)
-        models = result.scalars().all()
-        
-        return [self._model_to_entity(model) for model in models]
+    def list_by_supplier(self, supplier_id: str, limit: int = 100) -> List[PurchaseReturn]:
+        """قائمة الإرجاعات حسب المورد"""
+        models = self.session.execute(
+            select(PurchaseReturnModel)
+            .options(selectinload(PurchaseReturnModel.items))
+            .where(PurchaseReturnModel.supplier_code == supplier_id)
+            .order_by(desc(PurchaseReturnModel.return_date))
+            .limit(limit)
+        ).scalars().all()
+        return [self._model_to_entity(m) for m in models]
 
-    async def get_by_supplier(self, supplier_code: str) -> List[PurchaseReturn]:
-        """الحصول على إرجاعات مشتريات لمورد معين"""
-        stmt = select(PurchaseReturnModel).where(
-            PurchaseReturnModel.supplier_code == supplier_code
-        ).options(selectinload(PurchaseReturnModel.items))
-        
-        result = await self.session.execute(stmt)
-        models = result.scalars().all()
-        
-        return [self._model_to_entity(model) for model in models]
+    def list_by_purchase_order(self, purchase_order_id: str, limit: int = 100) -> List[PurchaseReturn]:
+        """قائمة الإرجاعات حسب أمر الشراء"""
+        models = self.session.execute(
+            select(PurchaseReturnModel)
+            .options(selectinload(PurchaseReturnModel.items))
+            .where(PurchaseReturnModel.original_invoice_id == purchase_order_id)
+            .order_by(desc(PurchaseReturnModel.return_date))
+            .limit(limit)
+        ).scalars().all()
+        return [self._model_to_entity(m) for m in models]
 
-    async def update(self, purchase_return: PurchaseReturn) -> None:
-        """تحديث إرجاع مشتريات موجود"""
-        stmt = update(PurchaseReturnModel).where(
-            PurchaseReturnModel.id == str(purchase_return.id.value)
-        ).values(
-            status=purchase_return.status.value,
-            subtotal=purchase_return.subtotal.amount,
-            discount_amount=purchase_return.discount_amount.amount if purchase_return.discount_amount else None,
-            discount_percent=purchase_return.discount_percent,
-            tax_amount=purchase_return.tax_amount.amount if purchase_return.tax_amount else None,
-            tax_rate=purchase_return.tax_rate,
-            total_amount=purchase_return.total_amount.amount,
-            notes=purchase_return.notes,
-            shipping_method=purchase_return.shipping_method,
-            tracking_number=purchase_return.tracking_number,
-            debit_note_id=str(purchase_return.debit_note_id.value) if purchase_return.debit_note_id else None,
-            updated_at=purchase_return.updated_at,
-            version=purchase_return.version
-        )
-        
-        await self.session.execute(stmt)
-        
-        # تحديث الأصناف (حذف القديم وإضافة الجديد)
-        await self.session.execute(
-            delete(PurchaseReturnItemModel).where(
-                PurchaseReturnItemModel.return_id == str(purchase_return.id.value)
-            )
-        )
-        
-        for item in purchase_return.items:
-            item_model = PurchaseReturnItemModel(
-                return_id=str(purchase_return.id.value),
-                product_code=item.product_code,
-                product_name=item.product_name,
-                quantity=item.quantity.value,
-                unit=item.unit,
-                unit_price=item.unit_price.amount,
-                reason=item.reason,
-                condition=item.condition.value,
-                batch_number=item.batch_number,
-                serial_number=item.serial_number,
-                expiry_date=item.expiry_date,
-                discount_percent=item.discount_percent,
-                discount_amount=item.discount_amount.amount if item.discount_amount else None,
-                tax_rate=item.tax_rate,
-                tax_amount=item.tax_amount.amount if item.tax_amount else None,
-                subtotal=item.subtotal.amount,
-                total_with_tax=item.total_with_tax.amount
-            )
-            self.session.add(item_model)
+    def list_by_status(self, status: PurchaseReturnStatus, limit: int = 100, offset: int = 0) -> List[PurchaseReturn]:
+        """قائمة الإرجاعات حسب الحالة"""
+        status_value = status.value if isinstance(status, PurchaseReturnStatus) else str(status)
+        models = self.session.execute(
+            select(PurchaseReturnModel)
+            .options(selectinload(PurchaseReturnModel.items))
+            .where(PurchaseReturnModel.status == status_value)
+            .order_by(desc(PurchaseReturnModel.return_date))
+            .limit(limit)
+            .offset(offset)
+        ).scalars().all()
+        return [self._model_to_entity(m) for m in models]
 
-    async def delete(self, return_id: PurchaseReturnId) -> None:
-        """حذف إرجاع مشتريات (فقط إذا كان في حالة DRAFT)"""
-        await self.session.execute(
-            delete(PurchaseReturnModel).where(
-                PurchaseReturnModel.id == str(return_id.value)
-            )
-        )
+    def list_all(self, limit: int = 100, offset: int = 0) -> List[PurchaseReturn]:
+        """قائمة جميع الإرجاعات"""
+        models = self.session.execute(
+            select(PurchaseReturnModel)
+            .options(selectinload(PurchaseReturnModel.items))
+            .order_by(desc(PurchaseReturnModel.return_date))
+            .limit(limit)
+            .offset(offset)
+        ).scalars().all()
+        return [self._model_to_entity(m) for m in models]
 
-    async def exists_by_number(self, return_number: PurchaseReturnNumber) -> bool:
-        """التحقق من وجود رقم إرجاع"""
-        stmt = select(PurchaseReturnModel.id).where(
-            PurchaseReturnModel.return_number == return_number.value
-        )
-        result = await self.session.execute(stmt)
-        return result.scalar_one_or_none() is not None
+    def get_next_number(self) -> PurchaseReturnNumber:
+        """الحصول على رقم الإرجاع التالي"""
+        prefix = "PR"
+        current_year = date.today().year
+        last_number = self.session.execute(
+            select(func.max(PurchaseReturnModel.return_number))
+            .where(PurchaseReturnModel.return_number.like(f"{prefix}-{current_year}-%"))
+        ).scalar_one_or_none()
 
-    async def get_next_return_number(self, prefix: str = "PR") -> PurchaseReturnNumber:
-        """إنشاء رقم إرجاع جديد"""
-        # منطق بسيط لإنشاء الرقم التالي
-        # في الإنتاج، يجب استخدام تسلسل قاعدة البيانات
-        stmt = select(PurchaseReturnModel.return_number).where(
-            PurchaseReturnModel.return_number.like(f"{prefix}%")
-        ).order_by(PurchaseReturnModel.return_number.desc()).limit(1)
-        
-        result = await self.session.execute(stmt)
-        last_number = result.scalar_one_or_none()
-        
-        if not last_number:
-            return PurchaseReturnNumber(f"{prefix}-00001")
-        
-        # استخراج الجزء الرقمي وزيادة
-        try:
+        next_seq = 1
+        if last_number:
             parts = last_number.split("-")
-            if len(parts) == 2:
-                num = int(parts[1]) + 1
-                return PurchaseReturnNumber(f"{prefix}-{num:05d}")
-        except ValueError:
-            pass
-        
-        return PurchaseReturnNumber(f"{prefix}-00001")
+            if len(parts) == 3:
+                try:
+                    next_seq = int(parts[2]) + 1
+                except ValueError:
+                    next_seq = 1
+        return PurchaseReturnNumber(f"{prefix}-{current_year}-{next_seq:05d}")
+
+    def delete_draft(self, return_id: PurchaseReturnId) -> bool:
+        """حذف إرجاع في حالة المسودة"""
+        model = self.session.execute(
+            select(PurchaseReturnModel)
+            .where(PurchaseReturnModel.id == str(return_id.value))
+        ).scalar_one_or_none()
+
+        if model is None or model.status != PurchaseReturnStatus.DRAFT.value:
+            return False
+
+        self.session.delete(model)
+        self.session.flush()
+        return True
+
+    # =========================================================================
+    # عمليات إضافية (توافق خلفي مع الراوتر الحالي)
+    # =========================================================================
+
+    def get_by_status(self, status: PurchaseReturnStatus) -> List[PurchaseReturn]:
+        return self.list_by_status(status)
+
+    def get_by_supplier(self, supplier_code: str) -> List[PurchaseReturn]:
+        return self.list_by_supplier(supplier_code)
+
+    def exists_by_number(self, return_number: PurchaseReturnNumber) -> bool:
+        found = self.session.execute(
+            select(PurchaseReturnModel.id)
+            .where(PurchaseReturnModel.return_number == str(return_number))
+        ).scalar_one_or_none()
+        return found is not None
+
+    def get_next_return_number(self, prefix: str = "PR") -> PurchaseReturnNumber:
+        return self.get_next_number()
+
+    # =========================================================================
+    # التحويل من النموذج إلى المجال
+    # =========================================================================
 
     def _model_to_entity(self, model: PurchaseReturnModel) -> PurchaseReturn:
         """تحويل نموذج قاعدة البيانات إلى كيان مجال"""
-        from decimal import Decimal
-        from core.domain.shared.value_objects import Money, Quantity
-        from core.domain.purchasing.value_objects import ReturnCondition
-        
         items = []
         for item_model in model.items:
-            item = PurchaseReturnItem(
+            items.append(PurchaseReturnItem(
                 product_code=item_model.product_code,
                 product_name=item_model.product_name,
-                quantity=Quantity(Decimal(str(item_model.quantity))),
-                unit=item_model.unit,
+                quantity=Decimal(str(item_model.quantity)),
                 unit_price=Money(Decimal(str(item_model.unit_price)), model.currency),
-                reason=item_model.reason,
-                condition=ReturnCondition(item_model.condition),
+                reason=item_model.reason or "",
+                condition=(
+                    item_model.condition.value
+                    if hasattr(item_model.condition, "value")
+                    else (item_model.condition or "good")
+                ),
                 batch_number=item_model.batch_number,
-                serial_number=item_model.serial_number,
-                expiry_date=item_model.expiry_date,
-                discount_percent=item_model.discount_percent,
+                serial_numbers=[item_model.serial_number] if item_model.serial_number else [],
+                discount_percent=Decimal(str(item_model.discount_percent or 0)),
                 discount_amount=Money(Decimal(str(item_model.discount_amount or 0)), model.currency),
-                tax_rate=item_model.tax_rate,
+                tax_rate=Decimal(str(item_model.tax_rate or 0)),
                 tax_amount=Money(Decimal(str(item_model.tax_amount or 0)), model.currency),
-                subtotal=Money(Decimal(str(item_model.subtotal)), model.currency),
-                total_with_tax=Money(Decimal(str(item_model.total_with_tax)), model.currency)
-            )
-            items.append(item)
-        
+            ))
+
         return PurchaseReturn(
-            id=PurchaseReturnId(model.id),
-            return_number=PurchaseReturnNumber(model.return_number),
-            supplier_code=model.supplier_code,
+            id=PurchaseReturnId.from_string(model.id),
+            number=PurchaseReturnNumber(model.return_number),
+            date=(
+                datetime.combine(model.return_date, datetime.min.time())
+                if model.return_date else datetime.utcnow()
+            ),
+            purchase_order_id=model.original_invoice_id,
+            purchase_order_number=model.original_po_number,
+            supplier_id=model.supplier_code,
             supplier_name=model.supplier_name,
-            original_po_number=model.original_po_number,
-            original_invoice_id=model.original_invoice_id,
-            return_date=model.return_date,
-            status=PurchaseReturnStatus(model.status),
-            items=items,
-            subtotal=Money(Decimal(str(model.subtotal)), model.currency),
-            discount_amount=Money(Decimal(str(model.discount_amount or 0)), model.currency),
-            discount_percent=model.discount_percent,
-            tax_rate=model.tax_rate,
-            tax_amount=Money(Decimal(str(model.tax_amount or 0)), model.currency),
-            total_amount=Money(Decimal(str(model.total_amount)), model.currency),
             currency=model.currency,
-            notes=model.notes,
+            lines=items,
+            status=PurchaseReturnStatus(model.status),
+            debit_note_id=model.debit_note_id,
+            notes=model.notes or "",
+            warehouse_id=None,
             shipping_method=model.shipping_method,
             tracking_number=model.tracking_number,
-            debit_note_id=DebitNoteId(model.debit_note_id) if model.debit_note_id else None,
-            created_by=model.created_by,
             created_at=model.created_at,
-            updated_at=model.updated_at,
-            version=model.version
+            created_by=model.created_by,
+            version=model.version or 1,
         )
+
+
+__all__ = ["PostgresPurchaseReturnRepository"]
