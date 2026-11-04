@@ -433,6 +433,16 @@ class SessionFactory:
                 "currency",
                 "VARCHAR(3) NOT NULL DEFAULT 'USD'"
             ),
+            (
+                "sales_orders",
+                "global_discount_percent",
+                "DOUBLE PRECISION NOT NULL DEFAULT 0"
+            ),
+            (
+                "sales_orders",
+                "global_discount_amount",
+                "NUMERIC(18, 2) NOT NULL DEFAULT 0"
+            ),
         ]
         # ترقية نوع أعمدة المبالغ إلى NUMERIC(18,3) لدعم 3 منازل عشرية
         # (لا يُطبَّق إلا على الجداول الموجودة مسبقاً بدقة 2 منزلة)

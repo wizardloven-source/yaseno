@@ -21,7 +21,10 @@ from api_routers.settings import router as settings_router
 from api_routers.workflows import router as workflows_router
 from api_routers.reconciliation import router as reconciliation_router
 from api_routers.purchasing_returns_router import router as purchasing_returns_router
-from api_routers.sales_cycle import router as sales_cycle_router
+from api_routers.sales_cycle import (
+    router as sales_cycle_router,
+    api_alias_router as sales_cycle_api_alias_router,
+)
 
 # Register all routers
 app.include_router(health_router)
@@ -41,3 +44,4 @@ app.include_router(workflows_router)
 app.include_router(reconciliation_router)
 app.include_router(purchasing_returns_router)
 app.include_router(sales_cycle_router)
+app.include_router(sales_cycle_api_alias_router)

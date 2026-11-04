@@ -60,7 +60,7 @@ class AccountingError(Exception):
 # ========== ENTRY VALIDATION ERRORS (أخطاء التحقق من القيود) =================
 # ==============================================================================
 
-class UnbalancedEntryError(AccountingError):
+class UnbalancedEntryError(AccountingError, ValueError):
     """
     يُرفع عندما لا يتساوى إجمالي الجانب المدين مع الجانب الدائن في القيد المحاسبي.
     """
@@ -77,7 +77,7 @@ class UnbalancedEntryError(AccountingError):
         super().__init__(message, details)
 
 
-class MultiCurrencyMismatchError(AccountingError):
+class MultiCurrencyMismatchError(AccountingError, ValueError):
     """
     ✅ يُرفع عند وجود تعارض بين العملات في نفس القيد.
     مُحسَّن: يتضمن العملات المتضاربة للتصحيح السريع.
@@ -100,7 +100,7 @@ class MultiCurrencyMismatchError(AccountingError):
         super().__init__(f"{message} (Entry ID: {entry_id})", details)
 
 
-class InvalidLineError(AccountingError):
+class InvalidLineError(AccountingError, ValueError):
     """يُرفع عند إدخال سطر محاسبي يحتوي على قيم غير صالحة أو صفرية."""
     code = "ACC-003"
     
@@ -222,7 +222,7 @@ class FiscalPeriodValidationError(AccountingError):
 # ========== REVERSAL ERRORS (أخطاء القيود العكسية والتسويات) =================
 # ==============================================================================
 
-class CannotReverseUnpostedError(AccountingError):
+class CannotReverseUnpostedError(AccountingError, ValueError):
     """
     يُرفع عند محاولة تسوية قيد لم يرحل بالأساس.
     """
@@ -230,7 +230,11 @@ class CannotReverseUnpostedError(AccountingError):
     
     def __init__(self, entry_id: str, details: Optional[Dict[str, Any]] = None):
         self.entry_id = entry_id
-        super().__init__(f"Validation Error: Cannot reverse unposted journal entry {entry_id}.", details)
+        super().__init__(
+            "You can only reverse posted journal entries. "
+            f"Cannot reverse unposted journal entry {entry_id}.",
+            details,
+        )
 
 
 class AlreadyReversedError(AccountingError):

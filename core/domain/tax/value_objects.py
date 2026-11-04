@@ -90,13 +90,11 @@ class TaxId:
 
 @dataclass(frozen=True)
 class TaxCode:
-    """كود الضريبة (فريد)"""
+    """كود الضريبة (فريد). يسمح بالكود الفارغ؛ التحقق مسؤولية TaxValidator."""
     value: str
 
     def __post_init__(self):
-        if not self.value or len(self.value.strip()) == 0:
-            raise ValueError("TaxCode cannot be empty")
-        cleaned = self.value.strip().upper()
+        cleaned = (self.value or '').strip().upper()
         object.__setattr__(self, 'value', cleaned)
 
     def __str__(self) -> str:
@@ -109,10 +107,9 @@ class TaxRate:
     rate: Decimal
 
     def __post_init__(self):
-        if self.rate < 0:
-            raise ValueError(f"Tax rate cannot be negative: {self.rate}")
-        if self.rate > 100:
-            raise ValueError(f"Tax rate cannot exceed 100: {self.rate}")
+        # النطاق (0..100) يُتحقق منه في TaxValidator حتى يُسمح ببناء قواعد
+        # غير صالحة بغرض عرض أخطاء التحقق بدل رفع استثناء عند الإنشاء.
+        pass
 
     def as_decimal(self) -> Decimal:
         """تحويل النسبة إلى رقم عشري (مثال: 15% → 0.15)"""

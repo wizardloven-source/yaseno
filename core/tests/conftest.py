@@ -1,4 +1,4 @@
-# C:\Users\MTC\Desktop\core\tests\conftest.py
+# core/tests/conftest.py
 """
 تهيئة pytest لمشروع YAseen ERP
 """
@@ -8,30 +8,28 @@ import os
 from pathlib import Path
 
 # ============================================================================
-# ✅ إضافة مسار المشروع إلى sys.path (الحل الأساسي)
+# ✅ إضافة مسار المشروع إلى sys.path (يعمل على كل الأنظمة)
 # ============================================================================
 
-# إضافة مجلد core إلى sys.path
-project_root = Path(__file__).parent.parent  # C:\Users\MTC\Desktop\core
-project_root_str = str(project_root)
+# core/tests/conftest.py → جذر المشروع هو المستوى الأعلى من core
+_tests_dir = Path(__file__).resolve().parent
+_core_dir = _tests_dir.parent
+project_root = _core_dir.parent  # جذر المستودع الذي يحتوي مجلد core
 
-if project_root_str not in sys.path:
-    sys.path.insert(0, project_root_str)
-
-print(f"✅ Project root added to path: {project_root_str}")
-print(f"✅ sys.path: {sys.path[:3]}...")
+for _p in (str(project_root), str(_core_dir)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 # ============================================================================
 # ✅ التحقق من أن core قابل للاستيراد
 # ============================================================================
 
 try:
-    import core
-    print(f"✅ core imported successfully from: {core.__file__}")
+    import core  # noqa: F401
 except ImportError as e:
     print(f"❌ Failed to import core: {e}")
     print(f"   Current working directory: {os.getcwd()}")
-    print(f"   Project root: {project_root_str}")
+    print(f"   Project root: {project_root}")
 
 # ============================================================================
 # ✅ استيراد pytest
@@ -44,10 +42,8 @@ import pytest
 # ============================================================================
 
 try:
-    from core.domain.shared.value_objects import BaseDomainEvent
-    print("✅ BaseDomainEvent imported from core")
+    from core.domain.shared.value_objects import BaseDomainEvent  # noqa: F401
 except ImportError:
-    print("⚠️ BaseDomainEvent not found, using fallback")
     
     from datetime import datetime, timezone
     
@@ -156,5 +152,3 @@ def posting_engine(mock_repositories):
         account_repo=mock_repositories["account"]
     )
 
-
-print("✅ conftest.py loaded successfully!")

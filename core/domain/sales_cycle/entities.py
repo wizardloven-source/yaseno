@@ -109,7 +109,6 @@ class SalesQuotation(BaseEntity):
     converted_date: Optional[datetime] = None
     
     # بيانات النظام
-    created_by: Optional[str] = None
     sales_person_id: Optional[str] = None
     sales_person_name: Optional[str] = None
     branch_id: Optional[str] = None
@@ -403,7 +402,6 @@ class SalesOrder(BaseEntity):
     invoiced_amount: float = 0.0
     
     # بيانات النظام
-    created_by: Optional[str] = None
     sales_person_id: Optional[str] = None
     sales_person_name: Optional[str] = None
     branch_id: Optional[str] = None
@@ -668,7 +666,6 @@ class DeliveryNote(BaseEntity):
     warehouse_id: Optional[str] = None
     branch_id: Optional[str] = None
     company_id: Optional[str] = None
-    created_by: Optional[str] = None
     delivered_by: Optional[str] = None
     
     def __post_init__(self):

@@ -77,11 +77,23 @@ class PostingStatus:
 
 @dataclass(frozen=True)
 class PeriodReference:
-    """مرجع الفترة المالية."""
+    """مرجع الفترة المالية.
+
+    يدعم الإنشاء الرقمي `PeriodReference(2024, 1)` والنصي
+    `PeriodReference("2024-01")` للتوافق مع الأنماط المختلفة في الكود والاختبارات.
+    """
     year: int
-    month: int
+    month: int = 1
 
     def __post_init__(self):
+        # ✅ دعم تمرير الفترة كنص: "2024-01" أو "2024-01-15"
+        if isinstance(self.year, str) and self.month == 1:
+            parts = self.year.strip().split("-")
+            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                object.__setattr__(self, "year", int(parts[0]))
+                object.__setattr__(self, "month", int(parts[1]))
+            else:
+                raise ValueError(f"Invalid PeriodReference format: {self.year!r}")
         if not (1 <= self.month <= 12):
             raise ValueError("Invalid month in PeriodReference.")
         if self.year < 2000:

@@ -177,6 +177,21 @@ class PostgresCustomerRepository(ICustomerRepository):
             return None
         return _model_to_domain(model)
 
+    # --- جسر توافق: أسماء قديمة يستدعيها api_routers/reports.py ---
+    def get_customer_by_id(self, customer_id) -> Optional[Customer]:
+        """جسر توافق: يقبل UUID/str ويعيد العميل أو None."""
+        if customer_id is None:
+            return None
+        try:
+            cid = customer_id if isinstance(customer_id, CustomerId) else CustomerId(str(customer_id))
+        except Exception:
+            cid = CustomerId(str(customer_id))
+        return self.get_by_id(cid)
+
+    def get_all_customers(self, limit: int = 1000, offset: int = 0) -> List[Customer]:
+        """جسر توافق: يعيد كل العملاء غير المحذوفين."""
+        return self.list_all(limit=limit, offset=offset)
+
     def list_all(
         self,
         status: Optional[CustomerStatus] = None,

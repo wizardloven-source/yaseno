@@ -84,7 +84,7 @@ from .purchase_return_model import (
 )
 
 # ✅ نماذج دورة المبيعات (عروض الأسعار / أوامر البيع / إشعارات التسليم)
-from ..sales_cycle.models import (
+from ...sales_cycle.models import (
     SalesQuotationModel,
     QuotationItemModel,
     SalesOrderModel,

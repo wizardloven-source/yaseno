@@ -174,6 +174,21 @@ class PostgresSupplierRepository(ISupplierRepository):
             return None
         return _model_to_domain(model)
 
+    # --- جسر توافق: أسماء قديمة يستدعيها api_routers/reports.py ---
+    def get_supplier_by_id(self, supplier_id) -> Optional[Supplier]:
+        """جسر توافق: يقبل UUID/str ويعيد المورد أو None."""
+        if supplier_id is None:
+            return None
+        try:
+            sid = supplier_id if isinstance(supplier_id, SupplierId) else SupplierId(str(supplier_id))
+        except Exception:
+            sid = SupplierId(str(supplier_id))
+        return self.get_by_id(sid)
+
+    def get_all_suppliers(self, limit: int = 1000, offset: int = 0) -> List[Supplier]:
+        """جسر توافق: يعيد كل الموردين غير المحذوفين."""
+        return self.list_all(limit=limit, offset=offset)
+
     def list_all(
         self,
         status: Optional[SupplierStatus] = None,

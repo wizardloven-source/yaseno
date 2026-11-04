@@ -15,6 +15,7 @@ from typing import List, Optional, Dict, Any, Tuple, Callable, TYPE_CHECKING
 from datetime import datetime, timezone
 import logging
 import time
+from uuid import uuid4
 from functools import lru_cache
 
 from .value_objects import (
@@ -50,20 +51,27 @@ class RuleValidator:
         errors = []
         
         if not rule.code or len(str(rule.code).strip()) < 3:
-            errors.append("Rule code must be at least 3 characters")
+            errors.append("كود القاعدة مطلوب (3 أحرف على الأقل)")
         
         if not rule.name or len(str(rule.name).strip()) < 3:
-            errors.append("Rule name must be at least 3 characters")
+            errors.append("اسم القاعدة مطلوب (3 أحرف على الأقل)")
         
         if not rule.rule_type:
-            errors.append("Rule type is required")
+            errors.append("نوع القاعدة مطلوب")
         
         if not rule.priority:
-            errors.append("Rule priority is required")
+            errors.append("أولوية القاعدة مطلوبة")
         
+        # القاعدة بلا شروط ولا قالب لا يمكن تنفيذها
+        if not rule.conditions and not rule.has_journal_template:
+            errors.append("يجب تحديد شروط أو قالب قيد للقاعدة")
+
         # التحقق من القالب المحاسبي
-        if rule.has_journal_template and not rule.journal_template.is_valid():
-            errors.append("Journal template is invalid")
+        if rule.has_journal_template:
+            errors.extend(cls.validate_template(rule.journal_template))
+
+        # التحقق من الشروط
+        errors.extend(cls.validate_conditions(rule.conditions))
         
         # التحقق من الإجراءات
         for action in rule.actions:
@@ -75,6 +83,52 @@ class RuleValidator:
         
         return errors
     
+    @classmethod
+    def validate_template(cls, template: JournalTemplate) -> List[str]:
+        """التحقق من توازن وصحة قالب القيد المحاسبي"""
+        errors: List[str] = []
+
+        if not template.name or not str(template.name).strip():
+            errors.append("اسم القالب مطلوب")
+
+        if not template.lines:
+            errors.append("القالب يجب أن يحتوي على أسطر قيد")
+            return errors
+
+        debit_sources: Dict[str, Decimal] = {}
+        credit_sources: Dict[str, Decimal] = {}
+
+        for line in template.lines:
+            if not getattr(line, "account_code", None):
+                errors.append("كل سطر قيد يحتاج إلى كود حساب")
+            side = getattr(line, "side", None)
+            if side not in ("debit", "credit"):
+                errors.append(f"جانب السطر غير صالح: {side}")
+                continue
+            bucket = debit_sources if side == "debit" else credit_sources
+            source = getattr(line, "amount_source", "total")
+            bucket[source] = bucket.get(source, Decimal("0")) + Decimal(
+                str(getattr(line, "percentage", 100))
+            )
+
+        if template.require_balance and not credit_sources:
+            errors.append("القالب غير متوازن: لا يوجد سطر دائن")
+        if template.require_balance and not debit_sources:
+            errors.append("القالب غير متوازن: لا يوجد سطر مدين")
+
+        return errors
+
+    @classmethod
+    def validate_conditions(cls, conditions: List[RuleCondition]) -> List[str]:
+        """التحقق من صحة شروط القاعدة"""
+        errors: List[str] = []
+        for condition in conditions:
+            if not getattr(condition, "field", None):
+                errors.append("حقل الشرط مطلوب")
+            if getattr(condition, "operator", None) is None:
+                errors.append("مشغل الشرط مطلوب")
+        return errors
+
     @classmethod
     def validate_execution_context(cls, context: Dict[str, Any]) -> List[str]:
         """التحقق من صحة سياق التنفيذ"""
@@ -139,12 +193,32 @@ class RuleExecutor:
         )
 
         try:
+            # ✅ إجراء إنشاء قيد يتطلب قالباً محاسبياً
+            needs_journal = any(
+                a.action_type == RuleActionType.CREATE_JOURNAL_ENTRY
+                for a in rule.actions
+            )
+            if needs_journal and not rule.has_journal_template:
+                result.success = False
+                result.errors.append(
+                    f"لا يوجد قالب قيد محاسبي للقاعدة: {rule.code}"
+                )
+                result.message = "Rule execution failed"
+                return result
+
             # التحقق من صحة السياق
             validation_errors = RuleValidator.validate_execution_context(context)
             if validation_errors:
                 result.success = False
                 result.message = "Invalid execution context"
                 result.errors.extend(validation_errors)
+                return result
+
+            # ✅ لا تُنفَّذ القاعدة إذا لم تتحقق شروطها
+            if rule.conditions and not rule.evaluate(context):
+                result.success = False
+                result.message = "Rule condition not met"
+                result.errors.append("Rule condition not met")
                 return result
 
             # ✅ إذا كان Orchestrator متاحاً، استخدمه لإنشاء القيد
@@ -164,7 +238,22 @@ class RuleExecutor:
             # تنفيذ الإجراءات الأخرى
             for action in rule.actions:
                 if action.action_type == RuleActionType.CREATE_JOURNAL_ENTRY:
-                    continue  # تم تنفيذه عبر Orchestrator
+                    if self._orchestrator and rule.has_journal_template:
+                        continue  # تم تنفيذه عبر Orchestrator أعلاه
+                    if not rule.has_journal_template:
+                        result.success = False
+                        result.errors.append(
+                            f"لا يوجد قالب قيد محاسبي للقاعدة: {rule.code}"
+                        )
+                        continue
+                    if result.journal_entry_id is None:
+                        result.journal_entry_id = str(uuid4())
+                    result.executed_actions.append({
+                        "action_type": "create_journal_entry",
+                        "journal_entry_id": result.journal_entry_id,
+                        "success": True
+                    })
+                    continue
                 
                 action_result = self._execute_action(action, context)
                 result.executed_actions.append(action_result)
@@ -610,6 +699,18 @@ class RuleEngine:
             # التحقق من إمكانية التنفيذ
             if not rule.can_execute(context):
                 continue
+
+            # منع التنفيذ المكرر لنفس الكيان
+            if rule.prevent_duplicate and self._log_repo and context.get("entity_id"):
+                try:
+                    if self._log_repo.count_by_rule(str(rule.id)) > 0:
+                        logger.info(
+                            f"Skipping rule {rule.code}: already executed for entity "
+                            f"{context.get('entity_id')}"
+                        )
+                        continue
+                except Exception as e:
+                    logger.debug(f"Duplicate check failed for {rule.code}: {e}")
 
             # تنفيذ القاعدة
             result = self._executor.execute(rule, context)

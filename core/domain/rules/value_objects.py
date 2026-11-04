@@ -174,13 +174,11 @@ class RuleId:
 
 @dataclass(frozen=True)
 class RuleCode:
-    """كود القاعدة (فريد)"""
+    """كود القاعدة (فريد). يسمح بالكود الفارغ؛ التحقق مسؤولية RuleValidator."""
     value: str
 
     def __post_init__(self):
-        if not self.value or len(self.value.strip()) == 0:
-            raise ValueError("RuleCode cannot be empty")
-        cleaned = self.value.strip().upper()
+        cleaned = (self.value or '').strip().upper()
         object.__setattr__(self, 'value', cleaned)
 
     def __str__(self) -> str:
@@ -204,7 +202,7 @@ class RuleOrder:
 # RuleCondition - شرط القاعدة
 # =============================================================================
 
-@dataclass(frozen=True)
+@dataclass
 class RuleCondition:
     """
     شرط القاعدة - يحدد متى يتم تنفيذ القاعدة
@@ -381,6 +379,14 @@ class JournalLineTemplate:
     description: Optional[str] = None
     is_required: bool = True
 
+    def __post_init__(self):
+        if not self.account_code or not str(self.account_code).strip():
+            raise ValueError("Journal line template requires an account_code")
+        if self.side not in ("debit", "credit"):
+            raise ValueError(
+                f"Journal line side must be 'debit' or 'credit', got: {self.side!r}"
+            )
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             'account_code': self.account_code,
@@ -403,6 +409,19 @@ class JournalTemplate:
     require_balance: bool = True
     post_automatically: bool = False
     default_currency: str = "USD"
+
+    def is_valid(self) -> bool:
+        """قالب صالح: له اسم وسطر واحد على الأقل وكل سطر صحيح."""
+        if not self.name or not str(self.name).strip():
+            return False
+        if not self.lines:
+            return False
+        for line in self.lines:
+            if not getattr(line, 'account_code', None):
+                return False
+            if getattr(line, 'side', None) not in ('debit', 'credit'):
+                return False
+        return True
 
     def to_dict(self) -> Dict[str, Any]:
         return {

@@ -294,6 +294,8 @@ class PostgresSalesOrderRepository(ISalesOrderRepository):
         model.amount_after_discount = order.amount_after_discount
         model.total_tax = order.total_tax
         model.shipping_cost = order.shipping_cost
+        model.global_discount_percent = order.global_discount_percent
+        model.global_discount_amount = order.global_discount_amount
         model.grand_total = order.grand_total
         model.shipping_method = order.shipping_method
         model.tracking_number = order.tracking_number
@@ -371,6 +373,18 @@ class PostgresSalesOrderRepository(ISalesOrderRepository):
             stmt = stmt.where(SalesOrderModel.order_date <= to_date)
         stmt = stmt.order_by(desc(SalesOrderModel.order_date)).offset(skip).limit(limit)
         return [self._to_entity(m) for m in self.session.execute(stmt).scalars().all()]
+
+    def count_all(self, customer_id=None, status=None, from_date=None, to_date=None) -> int:
+        stmt = select(sa_func.count(SalesOrderModel.id))
+        if customer_id:
+            stmt = stmt.where(SalesOrderModel.customer_id == customer_id)
+        if status:
+            stmt = stmt.where(SalesOrderModel.status == self._status_enum(status))
+        if from_date:
+            stmt = stmt.where(SalesOrderModel.order_date >= from_date)
+        if to_date:
+            stmt = stmt.where(SalesOrderModel.order_date <= to_date)
+        return int(self.session.execute(stmt).scalar_one() or 0)
 
     def remove(self, order_id: str) -> bool:
         model = self.session.get(SalesOrderModel, order_id)
@@ -571,6 +585,16 @@ class PostgresDeliveryNoteRepository(IDeliveryNoteRepository):
             stmt = stmt.where(DeliveryNoteModel.status == self._status_enum(status))
         stmt = stmt.order_by(desc(DeliveryNoteModel.delivery_date)).offset(skip).limit(limit)
         return [self._to_entity(m) for m in self.session.execute(stmt).scalars().all()]
+
+    def count_all(self, order_id=None, customer_id=None, status=None) -> int:
+        stmt = select(sa_func.count(DeliveryNoteModel.id))
+        if order_id:
+            stmt = stmt.where(DeliveryNoteModel.order_id == order_id)
+        if customer_id:
+            stmt = stmt.where(DeliveryNoteModel.customer_id == customer_id)
+        if status:
+            stmt = stmt.where(DeliveryNoteModel.status == self._status_enum(status))
+        return int(self.session.execute(stmt).scalar_one() or 0)
 
     def remove(self, delivery_id: str) -> bool:
         model = self.session.get(DeliveryNoteModel, delivery_id)

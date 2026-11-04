@@ -2,21 +2,23 @@
 """
 Base entity for domains that use an identity + audit-timestamp envelope.
 
-Fields are declared with defaults so that subclasses can add their own
-required fields without hitting the dataclass "non-default after default"
-ordering error.
+Fields are keyword-only so subclasses can still declare required fields and
+aggregate roots can be rehydrated from persistence with ``id=...`` even though
+the base declares it with a default.
 """
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
 
+@dataclass(kw_only=True)
 class BaseEntity:
     """Identity and audit timestamps shared by aggregate roots.
 
-    Deliberately NOT a dataclass: subclasses are dataclasses with required
-    fields of their own, and inheriting dataclass fields would place defaults
-    ahead of those required fields and break the generated __init__.
+    Keyword-only so that concrete dataclass subclasses can add their own
+    required fields without hitting the dataclass "non-default after default"
+    ordering error, while still allowing reconstruction via ``id=...``.
     """
 
     id: Optional[str] = None
