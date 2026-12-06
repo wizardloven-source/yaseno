@@ -22,7 +22,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import and_, or_, between, desc, asc, func, text
-from sqlalchemy.exc import StaleDataError
+from sqlalchemy.orm.exc import StaleDataError
 
 from core.domain.accounting.entities import JournalEntry, JournalLine
 from core.domain.accounting.value_objects import (
@@ -539,6 +539,37 @@ class PostgresJournalEntryRepository(IJournalEntryRepository):
         
         models = query.limit(limit).offset(offset).all()
         return [self._to_entity(m) for m in models]
+
+    def list_all(
+        self,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+        is_posted: Optional[bool] = None,
+    ) -> List[JournalEntry]:
+        """
+        إدراج جميع القيود مع ترقيم صفحات وفلتر الترحيل الاختياري.
+
+        Args:
+            limit: الحد الأقصى للنتائج
+            offset: الإزاحة للصفحات
+            is_posted: فلترة حسب حالة الترحيل (اختياري)
+
+        Returns:
+            List[JournalEntry]: قائمة القيود
+        """
+        query = self._session.query(JournalEntryModel).options(
+            selectinload(JournalEntryModel.lines)
+        )
+        if is_posted is not None:
+            query = query.filter(JournalEntryModel.is_posted == is_posted)
+        query = query.order_by(desc(JournalEntryModel.entry_date))
+        if offset is not None:
+            query = query.offset(offset)
+        if limit is not None:
+            query = query.limit(limit)
+        models = query.all()
+        return [self._to_entity(m) for m in models]
+
     
     # =========================================================================
     # العمليات الإدارية

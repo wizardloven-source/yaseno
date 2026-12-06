@@ -46,7 +46,7 @@ class FinancialStatementModel(Base):
     period_name: Mapped[str] = mapped_column(String(100), nullable=False)
     fiscal_year: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     period_type: Mapped[str] = mapped_column(
-        Enum('monthly', 'quarterly', 'yearly', 'custom', name='period_type_enum'),
+        Enum('monthly', 'quarterly', 'yearly', 'custom', name='statement_period_type_enum'),
         default='custom',
         nullable=False
     )

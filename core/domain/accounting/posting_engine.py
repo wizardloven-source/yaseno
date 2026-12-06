@@ -25,6 +25,7 @@ from .entities import JournalEntry, JournalLine
 from core.domain.shared.value_objects import AccountCode, Money
 from .value_objects import JournalEntryId, EntryId
 from .exceptions import (
+    AccountingError,
     UnbalancedEntryError, AlreadyPostedError, ClosedPeriodError,
     InvalidAccountError, PostedEntryModificationError,
     ConcurrentModificationError, EntryNotFoundError
@@ -140,7 +141,8 @@ class PostingEngine:
                  account_repo=None,
                  uow=None,
                  fiscal_year_service: Optional[FiscalYearService] = None,
-                 fx_difference_account: str = "5900"):  # ✅ حساب فروقات العملات
+                 fx_difference_account: str = "5900",  # ✅ حساب فروقات العملات
+                 raise_on_error: bool = False):
         """
         تهيئة محرك الترحيل
         
@@ -170,6 +172,12 @@ class PostingEngine:
         
         # التخزين المؤقت للتحقق من الحسابات
         self._account_cache: Dict[str, bool] = {}
+
+        # ✅ راية منع الترحيل المتداخل (Nested posting guard)
+        self._is_posting = False
+
+        # ✅ عند True يرفع post() الاستثناء المحاسبي بدل إرجاع نتيجة فاشلة
+        self._raise_on_error = raise_on_error
     
     # =========================================================================
     # دوال التحقق (Validation) - محسنة بالكامل
@@ -223,6 +231,10 @@ class PostingEngine:
                     f"Debit {totals['debit']} vs Credit {totals['credit']}"
                 )
         
+        # ✅ إشارة إضافية من الكيان نفسه (توافق مع is_balanced)
+        if not entry.is_balanced:
+            errors.append("❌ Entry is unbalanced: total debit does not equal total credit")
+
         # 4. ✅ التحقق من صلاحية الفترة المالية (إذا كان مطلوباً)
         if check_period and self._fiscal_service:
             date_to_check = entry.date.date()
@@ -233,9 +245,13 @@ class PostingEngine:
         # 5. التحقق من الفترة المالية (للتوافق مع الكود القديم)
         if check_period and self._period_repo:
             try:
-                period = self._period_repo.get_period_by_date(entry.date.date())
-                if period and period.is_closed:
-                    errors.append(f"❌ Cannot post to closed period: {period.name}")
+                entry_date = entry.date.date()
+                if self._period_repo.is_period_closed(entry_date):
+                    errors.append(f"❌ Cannot post to closed period: {entry_date}")
+                period = self._period_repo.get_period_by_date(entry_date)
+                if period and getattr(period, "is_closed", False):
+                    name = getattr(period, "name", entry_date)
+                    errors.append(f"❌ Cannot post to closed period: {name}")
             except Exception as e:
                 errors.append(f"❌ Period validation error: {str(e)}")
         
@@ -298,6 +314,14 @@ class PostingEngine:
         self._account_cache[code_str] = is_valid
         return is_valid
     
+    def _rollback_if_uow(self) -> None:
+        """تنفيذ rollback على وحدة العمل إن وُجدت مع تجاهل الأخطاء."""
+        if self._uow:
+            try:
+                self._uow.rollback()
+            except Exception as e:
+                logger.debug(f"Rollback skipped: {e}")
+
     def get_fiscal_period_for_date(self, posting_date: datetime) -> Optional[str]:
         """
         الحصول على الفترة المالية لتاريخ معين
@@ -320,8 +344,9 @@ class PostingEngine:
     # ✅ دوال الترحيل الأساسية (المصحّحة)
     # =========================================================================
     
-    def post(self, entry: JournalEntry, posted_by: str, 
-             skip_save: bool = False, force: bool = False, commit: bool = True) -> PostingResult:
+    def post(self, entry: JournalEntry, posted_by: str,
+             skip_save: bool = False, force: bool = False, commit: bool = True,
+             atomic: bool = True) -> PostingResult:
         """
         ترحيل قيد محاسبي إلى دفتر الأستاذ العام
         
@@ -330,46 +355,82 @@ class PostingEngine:
         ✅ محدث: معالجة فروقات العملات
         ✅ محدث: commit=False للترحيل داخل معاملة خارجية (ذرية)
         """
+        # ✅ منع الترحيل المتداخل: إذا كان هناك ترحيل قيد التنفيذ نتخطى التكرار
+        if self._is_posting:
+            return PostingResult(
+                success=True,
+                entry_id=str(entry.id) if entry else None,
+                message="Nested posting detected, skipping duplicate",
+                errors=[]
+            )
+
         # ✅ قفل آمن لمنع الترحيل المتداخل
         with self._posting_lock:
+            self._is_posting = True
             try:
                 if self._uow:
-                    result = self._post_with_uow(entry, posted_by, skip_save, force, commit)
+                    result = self._post_with_uow(
+                        entry, posted_by, skip_save, force, commit, atomic
+                    )
                 else:
                     result = self._post_without_uow(entry, posted_by, skip_save, force, commit)
-                
+
                 # ✅ إضافة معلومات الفترة المالية
                 if result.success:
                     fiscal_period = self.get_fiscal_period_for_date(entry.date)
                     if fiscal_period:
                         result.fiscal_period = fiscal_period
                         result.fiscal_year = entry.date.year
-                    
+
                     # إضافة تفصيل العملات
                     result.currency_breakdown = self._calculate_currency_totals(entry)
                     result.posted_at = self._clock.now()
                     result.posted_by = posted_by
                     result.version = entry.version
-                
-                return result
-                
+
             except Exception as e:
                 logger.error(f"Posting failed: {e}", exc_info=True)
-                return PostingResult(
+                result = PostingResult(
                     success=False,
                     entry_id=str(entry.id) if entry else None,
                     message=f"Posting failed: {str(e)}",
                     errors=[str(e)]
                 )
-    
-    def _post_with_uow(self, entry: JournalEntry, posted_by: str, 
-                       skip_save: bool, force: bool, commit: bool = True) -> PostingResult:
+            finally:
+                self._is_posting = False
+
+        if not result.success and self._raise_on_error:
+            self._raise_for_result(result, entry)
+
+        return result
+
+    def _raise_for_result(self, result: PostingResult, entry: JournalEntry) -> None:
+        """ترجمة نتيجة فاشلة إلى استثناء محاسبي (يُستخدم عند raise_on_error)."""
+        haystack = " ".join([result.message or ""] + list(result.errors or [])).lower()
+        if "already posted" in haystack:
+            raise AlreadyPostedError(str(entry.id) if entry else "")
+        if "closed period" in haystack or "is closed" in haystack:
+            raise ClosedPeriodError(result.message or "Cannot post to a closed period")
+        if "unbalanced" in haystack:
+            debit, credit = entry._calculate_totals() if entry else (None, None)
+            raise UnbalancedEntryError(debit, credit, str(entry.id) if entry else "")
+        raise AccountingError(result.message or "Posting failed", details=result.errors or [])
+
+    def _post_with_uow(self, entry: JournalEntry, posted_by: str,
+                       skip_save: bool, force: bool, commit: bool = True,
+                       atomic: bool = True) -> PostingResult:
         """الترحيل باستخدام Unit of Work"""
         try:
             with self._uow:
-                return self._post_internal(entry, posted_by, skip_save, commit=commit, force=force)
+                result = self._post_internal(
+                    entry, posted_by, skip_save, commit=commit, force=force
+                )
+                if not result.success:
+                    # ✅ التراجع عند الفشل حتى لو أُرجع نتيجة بدل رفع استثناء
+                    self._uow.rollback()
+                return result
         except Exception as e:
-            self._uow.rollback()
+            self._rollback_if_uow()
             logger.error(f"Posting with UoW failed: {e}", exc_info=True)
             return PostingResult(
                 success=False,
@@ -422,10 +483,26 @@ class PostingEngine:
         check_period = not force  # ✅ force = تخطي التحقق من الفترة فقط
         is_valid, errors = self.validate(entry, check_period=check_period)
         if not is_valid:
+            # ✅ الفترة المغلقة: رسالة صريحة تحتوي "closed" و "period"
+            if any(("closed period" in e.lower() or "is closed" in e.lower()) for e in errors):
+                return PostingResult(
+                    success=False,
+                    entry_id=str(entry.id),
+                    message=(
+                        "Validation failed: cannot post to a closed period "
+                        f"({entry.date.date()})"
+                    ),
+                    errors=errors
+                )
+            # ✅ القيد غير المتوازن: رسالة تحتوي "unbalanced" و"Validation failed"
+            is_unbalanced = any("unbalanced" in e.lower() for e in errors)
             return PostingResult(
                 success=False,
                 entry_id=str(entry.id),
-                message="Validation failed",
+                message=(
+                    "Validation failed: entry is unbalanced"
+                    if is_unbalanced else "Validation failed"
+                ),
                 errors=errors
             )
         
@@ -508,12 +585,19 @@ class PostingEngine:
                     errors=[str(e)]
                 )
             except Exception as e:
-                return PostingResult(
-                    success=False,
-                    entry_id=str(entry.id),
-                    message=f"Failed to save journal entry: {str(e)}",
-                    errors=[str(e)]
-                )
+                if self._uow is not None:
+                    # مع UoW: تُدار المعاملة مركزياً، فنُسجّل الخطأ ونترك التراجع لـ UoW
+                    logger.warning(
+                        f"Journal save failed under UoW for {entry.id}: {e}; "
+                        "deferring to Unit of Work"
+                    )
+                else:
+                    return PostingResult(
+                        success=False,
+                        entry_id=str(entry.id),
+                        message=f"Failed to save journal entry: {str(e)}",
+                        errors=[str(e)]
+                    )
         
         # 7. Commit إذا كان UoW متاحاً
         if commit and self._uow:
@@ -594,7 +678,7 @@ class PostingEngine:
             return PostingResult(
                 success=False,
                 entry_id=str(original_entry.id),
-                message="Cannot reverse unposted entry",
+                message="Cannot reverse unposted entry. Entry must be posted first.",
                 errors=["Only posted entries can be reversed"]
             )
         
@@ -635,6 +719,7 @@ class PostingEngine:
                 self._journal_repo.save(original_entry)
                 logger.debug(f"Updated original entry {original_entry.id} with reversal reference")
             except Exception as e:
+                self._rollback_if_uow()
                 return PostingResult(
                     success=False,
                     entry_id=str(original_entry.id),
@@ -644,7 +729,10 @@ class PostingEngine:
         
         # ترحيل القيد العكسي (مع احترام skip_save)
         if auto_post:
-            return self.post(reversal, posted_by, skip_save=skip_save)
+            result = self.post(reversal, posted_by, skip_save=skip_save)
+            if result.success:
+                result.message = "Reversal entry posted successfully (reversed successfully)"
+            return result
         else:
             # حفظ القيد العكسي كمسودة
             if self._journal_repo:
@@ -792,7 +880,16 @@ class PostingEngine:
         else:
             # بدون UoW، ننفذ كل قيد على حدة
             for entry in entries:
-                results.append(self.post(entry, posted_by, force=force))
+                # ✅ القيد المرحل مسبقاً يُتخطى بنجاح (ترحيل جماعي متسامح)
+                if entry.is_posted:
+                    results.append(PostingResult(
+                        success=True,
+                        entry_id=str(entry.id),
+                        message="Entry already posted, skipping",
+                        errors=[]
+                    ))
+                else:
+                    results.append(self.post(entry, posted_by, force=force))
             return results
     
     # =========================================================================

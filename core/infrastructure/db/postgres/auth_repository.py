@@ -358,6 +358,29 @@ class PostgresUserRepository(IUserRepository):
         models = self._session.execute(query.limit(limit).offset(offset)).unique().scalars().all()
         return [_user_model_to_domain(m) for m in models]
 
+    def list_by_role(self, role_name: str, include_inactive: bool = False,
+                     limit: int = 200, offset: int = 0) -> List[User]:
+        """جسر توافق: يعيد المستخدمين الحاملين لدور معيّن.
+
+        يُستخدم من معالجات الإشعارات (مثل تنبيه انخفاض المخزون) لجلب
+        المستلمين حسب الدور.
+        """
+        query = (
+            select(UserModel)
+            .options(selectinload(UserModel.roles))
+            .join(UserModel.roles)
+            .where(RoleModel.name == role_name)
+        )
+        if not include_inactive:
+            query = query.where(UserModel.is_active == True)
+        models = (
+            self._session.execute(query.limit(limit).offset(offset))
+            .unique()
+            .scalars()
+            .all()
+        )
+        return [_user_model_to_domain(m) for m in models]
+
     # ========== عمليات التحديث المتخصصة ==========
     
     def update_password(self, user_id: UserId, new_password: str, version: Optional[int] = None) -> bool:

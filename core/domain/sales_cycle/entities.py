@@ -78,11 +78,11 @@ class SalesQuotation(BaseEntity):
     quotation_number: str
     customer_id: str
     customer_name: str
-    currency: str = "SAR"
     
     # التواريخ
     issue_date: date
     expiry_date: date
+    currency: str = "SAR"
     valid_until: Optional[datetime] = None
     
     # العناوين
@@ -109,7 +109,6 @@ class SalesQuotation(BaseEntity):
     converted_date: Optional[datetime] = None
     
     # بيانات النظام
-    created_by: Optional[str] = None
     sales_person_id: Optional[str] = None
     sales_person_name: Optional[str] = None
     branch_id: Optional[str] = None
@@ -352,15 +351,16 @@ class SalesOrder(BaseEntity):
     order_number: str
     customer_id: str
     customer_name: str
-    currency: str = "SAR"
     
     # مصدر الأمر
+    order_date: date
+    currency: str = "SAR"
+
     source_type: Optional[str] = None  # quotation, web, pos, manual
     source_id: Optional[str] = None  # ID of the source document
     quotation_id: Optional[str] = None
     
     # التواريخ
-    order_date: date
     expected_delivery_date: Optional[date] = None
     actual_delivery_date: Optional[date] = None
     
@@ -402,7 +402,6 @@ class SalesOrder(BaseEntity):
     invoiced_amount: float = 0.0
     
     # بيانات النظام
-    created_by: Optional[str] = None
     sales_person_id: Optional[str] = None
     sales_person_name: Optional[str] = None
     branch_id: Optional[str] = None
@@ -667,7 +666,6 @@ class DeliveryNote(BaseEntity):
     warehouse_id: Optional[str] = None
     branch_id: Optional[str] = None
     company_id: Optional[str] = None
-    created_by: Optional[str] = None
     delivered_by: Optional[str] = None
     
     def __post_init__(self):

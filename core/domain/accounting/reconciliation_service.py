@@ -12,8 +12,8 @@ Reconciliation Service - خدمة التسوية البنكية
     6. دعم العملات المتعددة
 """
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, date
 from decimal import Decimal
 from typing import Optional, List, Dict, Any, Tuple
 import logging

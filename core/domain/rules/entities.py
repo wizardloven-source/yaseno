@@ -10,10 +10,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any, Set
 from decimal import Decimal
+from uuid import uuid4
 
 from .value_objects import (
     RuleId, RuleCode, RuleOrder, RuleType, RulePriority,
-    RuleCondition, RuleAction, JournalTemplate,
+    RuleCondition, RuleAction, JournalTemplate, JournalLineTemplate,
     RuleConditionType, RuleOperator, RuleActionType
 )
 
@@ -165,7 +166,10 @@ class PostingRule:
         if template_name not in templates:
             raise ValueError(f"Template '{template_name}' not found")
 
-        template = templates[template_name]
+        template = dict(templates[template_name])
+        # بيانات القالب المخصصة تتقدّم على القالب المدمج
+        if template_data:
+            template.update(template_data)
         template['rule_type'] = rule_type
         template['created_by'] = created_by
 
@@ -508,8 +512,8 @@ class PostingRule:
     # =========================================================================
 
     def pull_events(self) -> List[Any]:
-        """استخراج الأحداث المتراكمة"""
-        events = self._events.copy()
+        """استخراج الأحداث المتراكمة (الأحدث أولاً)"""
+        events = list(reversed(self._events))
         self._events.clear()
         return events
 

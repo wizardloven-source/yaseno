@@ -11,7 +11,7 @@ from sqlalchemy.sql import func
 from enum import Enum as PyEnum
 import uuid
 
-from core.infrastructure.database.base import Base
+from core.infrastructure.db.models.account_model import Base
 
 
 class QuotationStatusEnum(str, PyEnum):
@@ -242,6 +242,10 @@ class SalesOrderModel(Base):
     total_tax = Column(Numeric(18, 2), default=0)
     shipping_cost = Column(Numeric(18, 2), default=0)
     grand_total = Column(Numeric(18, 2), default=0)
+
+    # الخصم العام
+    global_discount_percent = Column(Float, default=0)
+    global_discount_amount = Column(Numeric(18, 2), default=0)
     
     # الشحن
     shipping_method = Column(String(100))

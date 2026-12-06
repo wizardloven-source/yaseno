@@ -9,7 +9,7 @@ from typing import List, Optional, Dict, Any
 from .entities import JournalEntry, JournalLine
 from .value_objects import AccountCode, Money
 from core.domain.tax.services import TaxEngine, TaxContext
-from core.domain.tax.value_objects import TaxCalculationResult, TaxRule
+from core.domain.tax.value_objects import TaxCalculationResult
 from core.domain.invoicing.entities import Invoice, InvoiceLine
 
 

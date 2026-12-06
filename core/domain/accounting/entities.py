@@ -42,6 +42,32 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class _CallableBool(int):
+    """
+    قيمة منطقية قابلة للاستدعاء (توافق مزدوج).
+
+    النظام يستخدم نمطين تاريخياً: `entry.is_balanced` (خاصية) و
+    `entry.is_balanced()` (دالة). هذا النوع يُرضي النمطين معاً فيبقى
+    الكود القديم والجديد يعملان دون كسر أي منهما.
+    """
+
+    __slots__ = ()
+
+    def __new__(cls, value: bool = False):
+        return super().__new__(cls, 1 if value else 0)
+
+    def __bool__(self) -> bool:
+        return int(self) != 0
+
+    def __call__(self) -> bool:
+        return int(self) != 0
+
+    def __repr__(self) -> str:
+        return repr(bool(self))
+
+    __str__ = __repr__
+
+
 # =============================================================================
 # ✅ JournalLine - سطر القيد المحاسبي (محسّن)
 # =============================================================================
@@ -65,11 +91,15 @@ class JournalLine:
         # ✅ التحقق من صحة السطر
         if has_debit and has_credit:
             raise InvalidLineError(
-                "Accounting Rule Violation: Cannot contain both debit and credit."
+                "Accounting Rule Violation: A journal line cannot have both debit and credit."
             )
         if self.debit.amount < 0 or self.credit.amount < 0:
             raise InvalidLineError(
                 "Compliance Error: Negative amounts are forbidden."
+            )
+        if not has_debit and not has_credit:
+            raise InvalidLineError(
+                "Each journal line must have either debit or credit amount."
             )
         
         # ✅ التحقق من صحة العملة
@@ -193,8 +223,8 @@ class JournalEntry:
     
     @property
     def is_balanced(self) -> bool:
-        """هل القيد متوازن؟"""
-        return self._is_balanced()
+        """هل القيد متوازن؟ (يدعم الاستخدام كخاصية أو كدالة)"""
+        return _CallableBool(self._is_balanced())
     
     @property
     def currency_breakdown(self) -> Dict[str, Dict[str, Decimal]]:
@@ -230,15 +260,6 @@ class JournalEntry:
         if not self._is_balanced():
             debit, credit = self._calculate_totals()
             errors.append(f"Entry unbalanced: Debit={debit}, Credit={credit}")
-        
-        # 5. التحقق من تطابق العملات
-        if self.lines:
-            base_currency = self.lines[0].currency
-            for line in self.lines:
-                if line.currency != base_currency:
-                    errors.append(
-                        f"Currency mismatch: {line.currency} vs {base_currency}"
-                    )
         
         return errors
     
@@ -295,27 +316,27 @@ class JournalEntry:
         # ✅ التحقق المسبق
         errors = self.validate_for_posting()
         if errors:
-            # إذا كان هناك أخطاء، نرفع الاستثناء المناسب
-            if "already posted" in errors[0].lower():
+            # ترتيب الأهمية: الترحيل المسبق ثم عدم التوازن ثم بقية الأخطاء
+            if any("already posted" in e.lower() for e in errors):
                 raise AlreadyPostedError(str(self.id))
-            elif "unbalanced" in errors[0].lower():
+            if any("unbalanced" in e.lower() for e in errors):
                 debit, credit = self._calculate_totals()
                 raise UnbalancedEntryError(debit, credit, str(self.id))
-            else:
-                raise ValueError(f"Validation failed: {', '.join(errors)}")
+            raise ValueError(f"Validation failed: {', '.join(errors)}")
         
-        # ✅ التحقق من توازن العملات المتعددة
+        # ✅ التحقق من تطابق العملات: القيد بعملة واحدة يرفض اختلاف العملات،
+        #    والقيد متعدد العملات يُقبل بشرط توازن كل عملة على حدة.
         base_currency = self.lines[0].currency
-        for line in self.lines:
-            if line.currency != base_currency:
-                raise MultiCurrencyMismatchError(
-                    str(self.id), 
-                    f"Currency Mismatch: {line.currency} vs {base_currency}"
-                )
-        
-        # ✅ حساب المجاميع والتحقق من التوازن
         total_debit, total_credit = self._calculate_totals()
-        if total_debit != total_credit:
+        currencies = {line.currency for line in self.lines}
+        if len(currencies) > 1:
+            if not self._is_balanced():
+                raise MultiCurrencyMismatchError(
+                    str(self.id),
+                    "Mixed-currency entry is not balanced per currency: "
+                    f"{sorted(currencies)}"
+                )
+        elif total_debit != total_credit:
             raise UnbalancedEntryError(total_debit, total_credit, str(self.id))
         
         # ✅ تحديث حالة القيد
@@ -378,10 +399,14 @@ class JournalEntry:
             ))
         
         # ✅ إنشاء القيد العكسي
+        reason_suffix = f" - {reason}" if reason else ""
         reversal_entry = JournalEntry(
             id=JournalEntryId.generate(),
             date=utc_now(),
-            description=f"REVERSAL: {self.description}" + (f" - {reason}" if reason else ""),
+            description=(
+                f"REVERSAL: {self.description}{reason_suffix} "
+                f"[original: {self.id}]"
+            ),
             lines=reversed_lines,
             reverses_entry_id=self.id
         )

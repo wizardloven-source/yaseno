@@ -7,9 +7,13 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 
-@dataclass
+@dataclass(kw_only=True)
 class DomainEvent:
-    """Base class for domain events"""
+    """Base class for domain events.
+
+    kw_only keeps the base envelope fields out of the positional parameter
+    list so subclasses can declare their own required fields.
+    """
     event_id: str = field(default_factory=lambda: str(__import__('uuid').uuid4()))
     occurred_at: datetime = field(default_factory=datetime.now)
     aggregate_id: Optional[str] = None

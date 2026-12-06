@@ -8,7 +8,17 @@ from uuid import uuid4
 
 from core.domain.invoicing.entities import Invoice, InvoiceLine
 from core.domain.invoicing.value_objects import InvoiceId, InvoiceNumber, PaymentType
-from core.domain.shared.value_objects import Money
+from core.domain.shared.value_objects import Money, AccountCode
+
+
+def _configure_accounting(invoice):
+    """تهيئة حسابات الفاتورة كما يفعل Service Layer قبل الترحيل"""
+    invoice.set_accounting_settings(
+        cash_account=AccountCode("1010"),
+        receivables_account=AccountCode("1020"),
+        revenue_account=AccountCode("4010"),
+    )
+    return invoice
 
 
 class TestInvoiceToJournalEntry:
@@ -35,7 +45,7 @@ class TestInvoiceToJournalEntry:
         invoice.add_line(line)
         
         # تحويل إلى أسطر قيد محاسبي
-        journal_lines = invoice.to_journal_entry_lines()
+        journal_lines = _configure_accounting(invoice).to_journal_entry_lines()
         
         # التحقق: يجب أن يكون هناك سطرين (مدين للصندوق، دائن للإيراد)
         assert len(journal_lines) == 2
@@ -70,7 +80,7 @@ class TestInvoiceToJournalEntry:
         )
         invoice.add_line(line)
         
-        journal_lines = invoice.to_journal_entry_lines()
+        journal_lines = _configure_accounting(invoice).to_journal_entry_lines()
         
         # السطر الأول: مدين لحساب المدينين (ليس الصندوق)
         debit_account, debit_amount, credit_amount, currency = journal_lines[0]
@@ -97,7 +107,7 @@ class TestInvoiceToJournalEntry:
             quantity=Decimal('1'), unit_price=Money(Decimal('50'), "USD")
         ))
         
-        journal_lines = invoice.to_journal_entry_lines()
+        journal_lines = _configure_accounting(invoice).to_journal_entry_lines()
         
         # حساب إجمالي المدينين والدائنين
         total_debit = sum(line[1] for line in journal_lines)
@@ -125,7 +135,7 @@ class TestInvoiceAccountingIntegration:
             quantity=Decimal('3'), unit_price=Money(Decimal('75.50'), "USD")
         ))
         
-        journal_lines = invoice.to_journal_entry_lines()
+        journal_lines = _configure_accounting(invoice).to_journal_entry_lines()
         journal_total = sum(line[1] for line in journal_lines)  # sum of debits
         
         assert invoice.total.amount == journal_total

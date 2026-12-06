@@ -38,7 +38,7 @@ class PaymentModel(Base):
 
     # ========== نوع العملية وطريقة الدفع ==========
     payment_type: Mapped[str] = mapped_column(
-        Enum('receive', 'pay', 'transfer', name='payment_type_enum'),
+        Enum('receive', 'pay', 'transfer', name='payment_operation_type_enum'),
         nullable=False,
         index=True,
     )

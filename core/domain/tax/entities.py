@@ -147,6 +147,11 @@ class TaxRule:
         is_mandatory: bool = False,
         valid_from: Optional[date] = None,
         valid_to: Optional[date] = None,
+        application_scope: TaxApplicationScope = TaxApplicationScope.ALL_PRODUCTS,
+        applies_to: Optional[List[str]] = None,
+        is_compound: bool = False,
+        parent_tax_id: Optional[TaxId] = None,
+        compound_calculation_order: int = 0,
         created_by: str = "system"
     ) -> 'TaxRule':
         """إنشاء قاعدة ضريبية جديدة"""
@@ -158,8 +163,13 @@ class TaxRule:
             calculation_type=calculation_type,
             rate=TaxRate(rate),
             jurisdiction=jurisdiction,
+            application_scope=application_scope,
+            applies_to=list(applies_to or []),
             valid_from=valid_from or date.today(),
             valid_to=valid_to,
+            is_compound=is_compound,
+            parent_tax_id=parent_tax_id,
+            compound_calculation_order=compound_calculation_order,
             is_default=is_default,
             is_mandatory=is_mandatory,
             created_by=created_by,
@@ -313,12 +323,13 @@ class TaxRule:
         if self.calculation_type in [TaxCalculationType.ZERO_RATED, TaxCalculationType.EXEMPT]:
             return Decimal('0')
 
-        # الضريبة المركبة
-        if self.is_compound:
-            return self.rate.apply_to(amount)
+        # الضريبة الشاملة: المبلغ يتضمن الضريبة بالفعل
+        if self.calculation_type == TaxCalculationType.INCLUSIVE:
+            tax = amount - (amount / (Decimal('1') + self.rate.as_decimal()))
+            return tax.quantize(Decimal('0.01'))
 
-        # الضريبة العادية
-        return self.rate.apply_to(amount)
+        # الضريبة العادية أو المركبة
+        return self.rate.apply_to(amount).quantize(Decimal('0.01'))
 
     def calculate_tax_with_context(self, amount: Decimal, context: TaxContext) -> TaxCalculationResult:
         """
@@ -436,8 +447,8 @@ class TaxRule:
     # =========================================================================
 
     def pull_events(self) -> List[Any]:
-        """استخراج الأحداث المتراكمة"""
-        events = self._events.copy()
+        """استخراج الأحداث المتراكمة (الأحدث أولاً)"""
+        events = list(reversed(self._events))
         self._events.clear()
         return events
 
@@ -735,6 +746,12 @@ class TaxExemption:
         description: Optional[str] = None,
         customer_ids: Optional[List[str]] = None,
         customer_groups: Optional[List[str]] = None,
+        product_codes: Optional[List[str]] = None,
+        product_categories: Optional[List[str]] = None,
+        countries: Optional[List[str]] = None,
+        threshold_amount: Optional[Decimal] = None,
+        threshold_currency: str = "USD",
+        is_automatic: bool = False,
         valid_from: Optional[date] = None,
         valid_to: Optional[date] = None,
         created_by: str = "system"
@@ -746,6 +763,12 @@ class TaxExemption:
             description=description,
             customer_ids=customer_ids or [],
             customer_groups=customer_groups or [],
+            product_codes=product_codes or [],
+            product_categories=product_categories or [],
+            countries=countries or [],
+            threshold_amount=threshold_amount,
+            threshold_currency=threshold_currency,
+            is_automatic=is_automatic,
             valid_from=valid_from or date.today(),
             valid_to=valid_to,
             created_by=created_by,
@@ -764,6 +787,9 @@ class TaxExemption:
 
     def applies_to_customer(self, customer_id: str, customer_group: str) -> bool:
         """التحقق مما إذا كان الإعفاء ينطبق على عميل"""
+        # بلا قيود عملاء => ينطبق على الجميع
+        if not self.customer_ids and not self.customer_groups:
+            return True
         if customer_id and customer_id in self.customer_ids:
             return True
         if customer_group and customer_group in self.customer_groups:
@@ -772,6 +798,9 @@ class TaxExemption:
 
     def applies_to_product(self, product_code: str, product_category: str) -> bool:
         """التحقق مما إذا كان الإعفاء ينطبق على منتج"""
+        # بلا قيود منتجات => ينطبق على الجميع
+        if not self.product_codes and not self.product_categories:
+            return True
         if product_code and product_code in self.product_codes:
             return True
         if product_category and product_category in self.product_categories:

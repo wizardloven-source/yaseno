@@ -173,29 +173,33 @@ class TaxEngine:
                 calculation_type=TaxCalculationType.EXEMPT
             )
 
-        # 3. حساب الضريبة الأساسية
+        # 3. فصل القواعد الأساسية عن المركبة
+        base_rules = [r for r in rules if not r.is_compound]
+        compound_rules = [r for r in rules if r.is_compound and r.is_valid]
+        compound_rules.sort(key=lambda r: r.compound_calculation_order)
+
         total_tax = Decimal('0')
+        base_tax = Decimal('0')
         breakdown = {}
         applied_rules = []
         calc_type = TaxCalculationType.EXCLUSIVE
 
-        for rule in rules:
+        for rule in base_rules:
             if context and rule.is_exempt_for(context):
                 continue
 
             tax = rule.calculate_tax(amount, context)
             if tax > 0:
-                total_tax += tax
+                base_tax += tax
                 breakdown[str(rule.code)] = tax
                 applied_rules.append(rule)
 
                 if rule.calculation_type == TaxCalculationType.INCLUSIVE:
                     calc_type = TaxCalculationType.INCLUSIVE
 
-        # 4. حساب الضرائب المركبة
-        compound_rules = [r for r in rules if r.is_compound and r.is_valid]
-        compound_rules.sort(key=lambda r: r.compound_calculation_order)
+        total_tax = base_tax
 
+        # 4. حساب الضرائب المركبة على أساس المبلغ + الضرائب الأساسية
         for rule in compound_rules:
             if context and rule.is_exempt_for(context):
                 continue
@@ -276,7 +280,7 @@ class TaxEngine:
             tax_amount=total_tax,
             total_amount=total_amount,
             breakdown=breakdown,
-            applied_rules=list(set(all_rules)),
+            applied_rules=list({str(r.id): r for r in all_rules}.values()),
             calculation_type=TaxCalculationType.EXCLUSIVE
         )
 
@@ -570,9 +574,8 @@ class TaxCalculator:
         return amount * (rate / Decimal('100'))
 
     def calculate_total_inclusive(self, amount: Decimal, rate: Decimal) -> Decimal:
-        """حساب المبلغ شامل الضريبة"""
-        tax = self.calculate_inclusive(amount, rate)
-        return amount + tax
+        """إعادة المبلغ شامل الضريبة (المبلغ المعطى شامل بالفعل)."""
+        return amount
 
     def calculate_total_exclusive(self, amount: Decimal, rate: Decimal) -> Decimal:
         """حساب المبلغ شامل الضريبة من مبلغ غير شامل"""

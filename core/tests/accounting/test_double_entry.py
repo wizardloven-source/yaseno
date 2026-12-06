@@ -399,7 +399,8 @@ class TestPostingEngine:
         engine = PostingEngine(
             journal_repo=mock_journal_repo,
             ledger_repo=mock_ledger_repo,
-            period_repo=mock_period_repo
+            period_repo=mock_period_repo,
+            raise_on_error=True
         )
         
         # Act
@@ -420,7 +421,8 @@ class TestPostingEngine:
         engine = PostingEngine(
             journal_repo=mock_journal_repo,
             ledger_repo=mock_ledger_repo,
-            period_repo=mock_period_repo
+            period_repo=mock_period_repo,
+            raise_on_error=True
         )
         
         # Act & Assert
@@ -440,7 +442,8 @@ class TestPostingEngine:
         engine = PostingEngine(
             journal_repo=mock_journal_repo,
             ledger_repo=mock_ledger_repo,
-            period_repo=mock_period_repo
+            period_repo=mock_period_repo,
+            raise_on_error=True
         )
         
         engine.post(balanced_entry, posted_by="user1")
@@ -459,7 +462,8 @@ class TestPostingEngine:
         engine = PostingEngine(
             journal_repo=mock_journal_repo,
             ledger_repo=mock_ledger_repo,
-            period_repo=mock_period_repo
+            period_repo=mock_period_repo,
+            raise_on_error=True
         )
         
         # Act & Assert
@@ -612,25 +616,13 @@ class TestEdgeCases:
         """Entries with zero amount should be rejected."""
         zero = Money(Decimal("0"), "USD")
         
-        entry = JournalEntry(
-            description="Zero amount transaction",
-            lines=[
-                JournalLine(
-                    account_code=sample_account_codes["cash"],
-                    debit=zero,
-                    credit=Money(Decimal("0"), "USD")
-                ),
-                JournalLine(
-                    account_code=sample_account_codes["revenue"],
-                    debit=Money(Decimal("0"), "USD"),
-                    credit=zero
-                )
-            ]
-        )
-        
         with pytest.raises(ValueError) as exc_info:
-            entry.post(posted_by="test_user")
-        
+            JournalLine(
+                account_code=sample_account_codes["cash"],
+                debit=zero,
+                credit=Money(Decimal("0"), "USD")
+            )
+
         assert "either debit or credit" in str(exc_info.value).lower()
     
     def test_very_large_amounts(self, sample_account_codes):

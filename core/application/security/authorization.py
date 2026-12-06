@@ -117,7 +117,7 @@ class UserContext:
     user_id: str
     username: str
     roles: Set[str]  # أسماء الأدوار (نصوص)
-    permissions: Set[str]  # الصلاحيات الفعلية (نصوص)
+    permissions: Set[str] = field(default_factory=set)  # الصلاحيات الفعلية (نصوص)
     session_id: Optional[str] = None
     ip_address: Optional[str] = None
     login_time: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
@@ -127,9 +127,25 @@ class UserContext:
     _permission_cache: Optional[Dict[str, bool]] = field(default=None, repr=False)
     
     def __post_init__(self):
-        """تهيئة الكاش بعد الإنشاء"""
+        """تهيئة الكاش واشتقاق الصلاحيات من الأدوار عند الحاجة"""
         if self._permission_cache is None:
             object.__setattr__(self, '_permission_cache', {})
+
+        # تطبيع الأدوار إلى مجموعة نصوص
+        if not isinstance(self.roles, (set, frozenset)):
+            object.__setattr__(self, 'roles', set(self.roles or ()))
+
+        # اشتقاق الصلاحيات من الأدوار الافتراضية إذا لم تُحدَّد صراحةً
+        if not self.permissions:
+            default_role_permissions = globals().get('DEFAULT_ROLE_PERMISSIONS', {})
+            derived: Set[str] = set()
+            for role_name in self.roles:
+                try:
+                    role_enum = Role(str(role_name).lower().strip())
+                except ValueError:
+                    continue
+                derived.update(p.value for p in default_role_permissions.get(role_enum, set()))
+            object.__setattr__(self, 'permissions', derived)
     
     def has_permission(self, permission: str) -> bool:
         """

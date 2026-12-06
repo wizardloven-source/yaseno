@@ -13,6 +13,7 @@ from typing import Optional, List, Dict, Any
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from functools import lru_cache
+from uuid import UUID
 
 from core.domain.accounting.interfaces import IUnitOfWork
 from core.infrastructure.db.models.price_list_model import (
@@ -22,7 +23,7 @@ from core.infrastructure.db.models.price_list_model import (
     PricingRuleModel,
 )
 from core.infrastructure.db.models.product_model import ProductModel
-from core.domain.products.value_objects import Money
+from core.domain.shared.value_objects import Money
 
 
 @dataclass
