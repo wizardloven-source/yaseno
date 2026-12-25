@@ -4,10 +4,13 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../utils/error_utils.dart';
+import '../../../utils/error_logger.dart';
 import '../../../utils/currency_helper.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../../presentation/widgets/app_dialog.dart';
 
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
@@ -56,7 +59,7 @@ class _InventoryScreenState extends State<InventoryScreen>
           _MovementsTab(),
           _TransfersTab(),
           _PhysicalCountTab(),
-          _ReportsTab(),
+          const _ReportsTab(),
         ],
       ),
     );
@@ -170,12 +173,7 @@ class _StockTabState extends State<_StockTab> {
         ),
       );
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ErrorUtils.sanitize(e)),
-          backgroundColor: AppColors.danger,
-        ),
-      );
+      AppToast.error(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -183,10 +181,21 @@ class _StockTabState extends State<_StockTab> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(color: AppColors.textSecondary)),
-          Text(value, style: AppTextStyles.titleSmall),
+          Expanded(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: AppColors.textSecondary)),
+          ),
+          const SizedBox(width: AppDimens.s2),
+          Flexible(
+            child: Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: AppTextStyles.titleSmall),
+          ),
         ],
       ),
     );
@@ -273,9 +282,9 @@ class _StockTabState extends State<_StockTab> {
             child: AppCard(
               padding: EdgeInsets.zero,
               child: ListTile(
-                leading: CircleAvatar(
+                leading: const CircleAvatar(
                   backgroundColor: AppColors.secondaryContainer,
-                  child: const Icon(Icons.inventory_2, color: AppColors.secondary),
+                  child: Icon(Icons.inventory_2, color: AppColors.secondary),
                 ),
                 title: Text(
                   '${item['name'] ?? item['product_name'] ?? ''}',
@@ -393,12 +402,7 @@ class _StockTabState extends State<_StockTab> {
         ),
       );
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ErrorUtils.sanitize(e)),
-          backgroundColor: AppColors.danger,
-        ),
-      );
+      AppToast.error(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -523,9 +527,7 @@ class _StockTabState extends State<_StockTab> {
                       child: AppButton(
                         onPressed: () {
                           if (batchNumCtrl.text.isEmpty || qtyCtrl.text.isEmpty) {
-                            ScaffoldMessenger.of(ctx).showSnackBar(
-                              const SnackBar(content: Text('يرجى ملء الحقول المطلوبة')),
-                            );
+                            AppToast.success(ctx, 'يرجى ملء الحقول المطلوبة');
                             return;
                           }
                           Navigator.pop(ctx, true);
@@ -583,18 +585,11 @@ class _StockTabState extends State<_StockTab> {
         if (location != null) 'location': location,
       });
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم إضافة الدفعة بنجاح'),
-          backgroundColor: AppColors.success,
-        ),
-      );
+      AppToast.success(context, 'تم إضافة الدفعة بنجاح');
       _loadStock();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger),
-      );
+      AppToast.error(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -661,9 +656,7 @@ class _StockTabState extends State<_StockTab> {
                         final batchId = batchIdCtrl.text.trim();
                         final qty = int.tryParse(qtyCtrl.text.trim());
                         if (batchId.isEmpty || qty == null || qty <= 0) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(content: Text('أدخل معرف الدفعة والكمية')),
-                          );
+                          AppToast.success(ctx, 'أدخل معرف الدفعة والكمية');
                           return;
                         }
                         Navigator.pop(ctx);
@@ -676,21 +669,11 @@ class _StockTabState extends State<_StockTab> {
                                 'reference_id': '',
                               });
                           if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('تم استهلاك الدفعة بنجاح'),
-                              backgroundColor: AppColors.success,
-                            ),
-                          );
+                          AppToast.success(context, 'تم استهلاك الدفعة بنجاح');
                           _loadStock();
                         } catch (e) {
                           if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(ErrorUtils.sanitize(e)),
-                              backgroundColor: AppColors.danger,
-                            ),
-                          );
+                          AppToast.error(context, ErrorUtils.sanitize(e));
                         }
                       },
                       label: 'استهلاك',
@@ -958,9 +941,7 @@ class _MovementsTabState extends State<_MovementsTab>
           AppButton(
             onPressed: () async {
               if (_movEntityIdCtrl.text.isEmpty || _movQtyCtrl.text.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('يرجى ملء الحقول المطلوبة')),
-                );
+                AppToast.info(context, 'يرجى ملء الحقول المطلوبة');
                 return;
               }
               try {
@@ -985,21 +966,11 @@ class _MovementsTabState extends State<_MovementsTab>
                   if (_movLocationCtrl.text.isNotEmpty) 'location': _movLocationCtrl.text,
                 });
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('تم إنشاء الحركة بنجاح'),
-                    backgroundColor: AppColors.success,
-                  ),
-                );
+                AppToast.success(context, 'تم إنشاء الحركة بنجاح');
                 _loadRecentMovements();
               } catch (e) {
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(ErrorUtils.sanitize(e)),
-                    backgroundColor: AppColors.danger,
-                  ),
-                );
+                AppToast.error(context, ErrorUtils.sanitize(e));
               }
             },
             icon: Icons.send,
@@ -1111,9 +1082,7 @@ class _MovementsTabState extends State<_MovementsTab>
                   _adjOldQtyCtrl.text.isEmpty ||
                   _adjNewQtyCtrl.text.isEmpty ||
                   _adjReasonCtrl.text.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('يرجى ملء جميع الحقول المطلوبة')),
-                );
+                AppToast.info(context, 'يرجى ملء جميع الحقول المطلوبة');
                 return;
               }
               try {
@@ -1125,21 +1094,11 @@ class _MovementsTabState extends State<_MovementsTab>
                   'reason': _adjReasonCtrl.text,
                 });
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('تم تعديل المخزون بنجاح'),
-                    backgroundColor: AppColors.success,
-                  ),
-                );
+                AppToast.success(context, 'تم تعديل المخزون بنجاح');
                 _loadRecentMovements();
               } catch (e) {
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(ErrorUtils.sanitize(e)),
-                    backgroundColor: AppColors.danger,
-                  ),
-                );
+                AppToast.error(context, ErrorUtils.sanitize(e));
               }
             },
             icon: Icons.tune,
@@ -1272,18 +1231,11 @@ class _TransfersTabState extends State<_TransfersTab> {
         if (batchNumber != null) 'batch_number': batchNumber,
       });
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم إنشاء التحويل بنجاح'),
-          backgroundColor: AppColors.success,
-        ),
-      );
+      AppToast.success(context, 'تم إنشاء التحويل بنجاح');
       _loadTransfers();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger),
-      );
+      AppToast.error(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -1291,18 +1243,11 @@ class _TransfersTabState extends State<_TransfersTab> {
     try {
       await _api.post('inventory/transfers/$transferId/complete');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم إكمال التحويل بنجاح'),
-          backgroundColor: AppColors.success,
-        ),
-      );
+      AppToast.success(context, 'تم إكمال التحويل بنجاح');
       _loadTransfers();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger),
-      );
+      AppToast.error(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -1437,9 +1382,7 @@ class _TransfersTabState extends State<_TransfersTab> {
                             qtyCtrl.text.isEmpty ||
                             fromLocationCtrl.text.isEmpty ||
                             toLocationCtrl.text.isEmpty) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(content: Text('يرجى ملء الحقول المطلوبة')),
-                          );
+                          AppToast.success(ctx, 'يرجى ملء الحقول المطلوبة');
                           return;
                         }
                         Navigator.pop(ctx);
@@ -1857,19 +1800,16 @@ class _PhysicalCountTabState extends State<_PhysicalCountTab>
           ? items.cast<Map<String, dynamic>>()
           : <Map<String, dynamic>>[];
 
-      // اجلب رصيد الدفتر لكل صنف؛ صنف بلا رصيد = صفر ولا نوقف الجرد كله.
+      // اجلب أرصدة جميع الأصناف دفعة واحدة في استعلام SQL مجمع واحد (بدون N+1 HTTP)
       final book = <String, double>{};
-      for (final p in list) {
-        final id = p['id']?.toString();
-        if (id == null || id.isEmpty) continue;
-        try {
-          final res = await _api.get('inventory/product/$id/quantity');
-          final data = res['data'] ?? res;
-          final q = (data is Map) ? data['quantity'] : data;
-          book[id] = (q is num) ? q.toDouble() : 0.0;
-        } catch (_) {
-          book[id] = 0.0;
-        }
+      try {
+        final quantities = await _api.getAllStockQuantities();
+        quantities.forEach((id, qty) {
+          book[id] = (qty is num) ? qty.toDouble() : 0.0;
+        });
+      } catch (e) {
+        // لا نوقف الجرد كله عند فشل جلب الأرصدة، نستخدم صفر للأصناف المجهولة
+        ErrorLogger.log('inventory_quantities_batch', e, StackTrace.current);
       }
 
       if (!mounted) return;
@@ -1916,30 +1856,13 @@ class _PhysicalCountTabState extends State<_PhysicalCountTab>
     }
 
     if (pending.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لا توجد فروقات لتسجيلها')),
-      );
+      AppToast.info(context, 'لا توجد فروقات لتسجيلها');
       return;
     }
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تأكيد الجرد'),
-        content: Text(
-            'سيتم تسجيل ${pending.length} فروقات كتسويات مخزون. متابعة؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          AppButton(
-            label: 'تسجيل',
-            icon: Icons.fact_check,
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
-      ),
+    final confirm = await AppDialog.confirm(context,
+      title: 'تأكيد الجرد',
+      message: 'سيتم تسجيل ${pending.length} فروقات كتسويات مخزون. متابعة؟',
     );
     if (confirm != true) return;
 
@@ -1964,13 +1887,7 @@ class _PhysicalCountTabState extends State<_PhysicalCountTab>
 
     if (!mounted) return;
     setState(() => _isSubmitting = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-            'تم تسجيل $ok فروقات${failed > 0 ? ' — فشل $failed' : ''}'),
-        backgroundColor: failed > 0 ? AppColors.danger : AppColors.success,
-      ),
-    );
+    AppToast.error(context, 'تم تسجيل $ok فروقات${failed > 0 ? ' — فشل $failed' : ''}');
     await _loadProducts();
   }
 

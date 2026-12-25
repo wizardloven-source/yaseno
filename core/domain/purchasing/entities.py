@@ -191,6 +191,8 @@ class PurchaseOrder:
     
     currency: str = "USD"
     payment_terms: PaymentTerms = PaymentTerms.NET_30
+    # مرجع إداري حر (رقم عرض السعر أو أمر المورد) — إضافي بالكامل
+    reference: str = ""
     notes: str = ""
     
     lines: List[PurchaseLine] = field(default_factory=list)
@@ -323,7 +325,22 @@ class PurchaseOrder:
             supplier_id=self.supplier_id,
             posted_by=posted_by
         ))
-    
+
+    def cancel(self) -> None:
+        """إلغاء أمر شراء لم يُرحَّل بعد.
+
+        المسودة وحدها تُلغى: أمر مرحَّل أنشأ قيداً محاسبياً وحركات مخزون،
+        وإلغاؤه يتطلب قيداً عكسياً وليس تغيير حالة. لذلك نرفض هنا صراحةً
+        بدل تحويل الحالة إلى «ملغي» وترك القيد قائماً بلا مقابل.
+        """
+        if self.status == PurchaseOrderStatus.CANCELLED:
+            return
+        if self.status != PurchaseOrderStatus.DRAFT:
+            raise ValueError(
+                "لا يمكن إلغاء أمر شراء مُرحَّل أو مستلم — استخدم المرتجع"
+            )
+        self.status = PurchaseOrderStatus.CANCELLED
+
     def receive_line(
         self, 
         line_id: str, 
@@ -494,6 +511,7 @@ class PurchaseOrder:
             'site_name': self.site_name,
             'currency': self.currency,
             'payment_terms': self.payment_terms.value,
+            'reference': self.reference or "",
             'status': self.status.value,
             'subtotal': float(self.subtotal.amount),
             'total': float(self.total.amount),

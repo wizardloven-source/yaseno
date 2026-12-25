@@ -216,34 +216,50 @@ class _PaymentListScreenState extends State<PaymentListScreen> {
             const Divider(),
             const SizedBox(height: 8),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'المبلغ',
-                      style: AppTextStyles.bodySmall,
-                    ),
-                    Text(
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'المبلغ',
+                        style: AppTextStyles.bodySmall,
+                      ),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
                           formatMoneyCurrency(
-                          amount, currency: (payment['currency'] ?? CurrencyHelper.baseCurrency).toString()),
-                      style: AppTextStyles.moneyMedium,
-                    ),
-                  ],
+                            amount,
+                            currency: (payment['currency'] ??
+                                    CurrencyHelper.baseCurrency)
+                                .toString(),
+                          ),
+                          maxLines: 1,
+                          style: AppTextStyles.moneyMedium,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      'الصندوق',
-                      style: AppTextStyles.bodySmall,
-                    ),
-                    Text(
-                      fundName.isNotEmpty ? fundName : '-',
-                      style: AppTextStyles.titleSmall,
-                    ),
-                  ],
+                const SizedBox(width: AppDimens.s2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Text(
+                        'الصندوق',
+                        style: AppTextStyles.bodySmall,
+                      ),
+                      Text(
+                        fundName.isNotEmpty ? fundName : '-',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: AppTextStyles.titleSmall,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

@@ -4,7 +4,7 @@ YAseen ERP - Suppliers Router
 """
 
 from decimal import Decimal
-from datetime import date
+from datetime import date, datetime
 from typing import Optional
 
 from fastapi import APIRouter, Query, Depends, status, HTTPException
@@ -14,9 +14,8 @@ from api_routers.shared import (
     bootstrap, logger, ApiResponse, CreateSupplierRequest, get_current_user,
     filter_fields,
 )
+from api_routers.shared.deletion_guard import check_deletion_guard
 from core.application.security.authorization import get_current_user_context
-# مطلوب لـrequire_permission المستخدَم في حرّاسات المسارات (مثل L240).
-# بدونه يفشل استيراد الوحدة بـNameError ولا يقلع التطبيق أصلاً.
 from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["suppliers"])
@@ -226,9 +225,18 @@ async def delete_supplier(supplier_id: str, current_user: dict = Depends(get_cur
     try:
         with bootstrap.uow() as uow:
             repo = uow.suppliers
+            supplier = repo.get_by_id(supplier_id)
+            if not supplier:
+                return ApiResponse(success=False, message="المورد غير موجود")
+
+            # حماية من الحذف العشوائي
+            check_deletion_guard(uow, "supplier", supplier_id)
+
             repo.delete(supplier_id)
             uow.commit()
             return ApiResponse(success=True, message="تم حذف المورد بنجاح")
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error deleting supplier: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -265,6 +273,11 @@ async def supplier_statement(
 
             items = []
             for po in po_rows:
+                # `draft` أمر شراء لم يُرحَّل بعد ⇒ لا يثقل رصيد المورد. كان
+                # يُحتسب مديناً فور الإنشاء، فيتضخّم الرصيد بأوامر غير ملزمة
+                # (كشف العميل يقتصر على `posted` أصلاً — هذا هو التماثل).
+                if po["status"] == "draft":
+                    continue
                 if po["status"] == "cancelled":
                     items.append({"date": po["order_date"], "type": "cancel",
                                   "description": f"إلغاء أمر شراء {po['number']}",
@@ -280,9 +293,16 @@ async def supplier_statement(
                                   "debit": 0.0, "credit": float(pay["amount"]), "reference": pay["code"]})
 
             items.sort(key=lambda x: x["date"])
+            # ⚠️ أعمدة التواريخ في القاعدة `timestamptz` (DateTime(timezone=True))
+            # بينما `from_date` من نوع date. مقارنة datetime.date بـdatetime.datetime
+            # ترفع TypeError فينفجر الكشف كلّه إلى success=False عند تمرير فترة.
+            # نُسقِط الطرفين إلى date للمقارنة.
+            def _day(value):
+                return value.date() if isinstance(value, datetime) else value
+
             opening = sum((Decimal(str(i["debit"])) - Decimal(str(i["credit"]))) for i in items
-                          if from_date and i["date"] < from_date)
-            filtered = [i for i in items if not from_date or i["date"] >= from_date]
+                          if from_date and _day(i["date"]) < from_date)
+            filtered = [i for i in items if not from_date or _day(i["date"]) >= from_date]
 
             result_items = []
             if from_date and opening != 0:

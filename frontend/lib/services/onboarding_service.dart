@@ -26,9 +26,33 @@ class OnboardingService {
   String get state => _loaded ? _state : OnboardingState.fresh;
   int get savedStep => _loaded ? _step : 0;
 
-  /// وجوب إجبار المستخدم على إنهاء معالج البداية قبل دخول التطبيق.
+  /// هل يحقّ لهذه النسخة من الواجهة أن تعرض معالج البداية؟
+  ///
+  /// 🔴 هذا الشرط كان «الحالة المحلية fresh أو inProgress» وحده، فكان
+  /// **كل جهاز جديد أو كل تثبيت جديد** يُجبَر على المعالج لأن ذاكرته
+  /// المحلية `fresh` — حتى لو كان الخادم عامراً بمستخدمين وبيانات.
+  /// الذاكرة المحلية تصف هذا الجهاز لا حالة المنشأة، فلا تصلح وحدها قراراً.
+  ///
+  /// القاعدة الآن: المعالج مطلوب فقط حين يؤكّد **الخادم** أن النظام جديد
+  /// فعلاً، ولم يكن مكتملاً على هذا الجهاز بالفعل. أي شكّ = لا معالج.
   bool get requiresSetup =>
-      _loaded && (state == OnboardingState.fresh || state == OnboardingState.inProgress);
+      _loaded && _serverConfirmsFresh && !completedLocally;
+
+  /// آخر حكم صادر عن الخادم بخصوص الحاجة للمعالج.
+  ///
+  /// False افتراضياً: غياب الحكم يعني «لا تفرض المعالج». فرض المعالج
+  /// بالخطأ يحبس المستخدم خارج نظامه العامل؛ وعدم فرضه بالخطأ يعرض
+  /// عليه شاشة دخول لا حساب له فيها — والثاني أقلّ ضرراً بكثير.
+  bool _serverConfirmsFresh = false;
+
+  /// يُستدعى من فحص الحالة في شاشة البداية: حكم الخادم يُحفظ هنا.
+  void applyServerVerdict({required bool needsSetup, bool trusted = true}) {
+    _serverConfirmsFresh = trusted && needsSetup;
+  }
+
+  /// المعالج مكتمل على هذا الجهاز (بعد نجاح التهيئة أو بتخطٍّ صريح).
+  bool get completedLocally =>
+      _loaded && (state == OnboardingState.done || state == OnboardingState.skipped);
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -184,7 +208,7 @@ class OnboardingService {
     String? email,
   }) async {
     try {
-      final res = await ApiClient().dio.post('/users', data: {
+      final res = await ApiClient().dio.post('/auth/users', data: {
         'username': username,
         'password': password,
         if (fullName != null && fullName.isNotEmpty) 'first_name': fullName,

@@ -3,11 +3,13 @@ import 'package:decimal/decimal.dart';
 import '../../../data/models/supplier_model.dart';
 import '../../../data/repositories/supplier_repository.dart';
 import '../../widgets/loading_state.dart';
-import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../widgets/app_widgets.dart';
 import '../../../utils/currency_helper.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/app_dialog.dart';
+import '../../../utils/error_utils.dart';
 
 class SupplierFormScreen extends StatefulWidget {
   final Supplier? supplier;
@@ -81,17 +83,13 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
         _fillFromSupplier(supplier);
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('المورد غير موجود'), backgroundColor: AppColors.danger),
-          );
+          AppToast.error(context, 'المورد غير موجود');
           Navigator.pop(context);
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger),
-        );
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -181,12 +179,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
 
       if (result != null) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(_isEditing ? 'تم تحديث المورد بنجاح' : 'تم إنشاء المورد بنجاح'),
-              backgroundColor: AppColors.success,
-            ),
-          );
+          AppToast.success(context, _isEditing ? 'تم تحديث المورد بنجاح' : 'تم إنشاء المورد بنجاح');
           Navigator.pop(context, true);
         }
       } else {
@@ -194,12 +187,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(ErrorUtils.sanitize(e)),
-            backgroundColor: AppColors.danger,
-          ),
-        );
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -347,7 +335,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
                   const SizedBox(width: 16),
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: _selectedCountry,
+                      initialValue: _selectedCountry,
                       decoration: const InputDecoration(
                         labelText: 'الدولة',
                         border: OutlineInputBorder(),
@@ -410,7 +398,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
                   const SizedBox(width: 16),
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: _selectedCurrency,
+                      initialValue: _selectedCurrency,
                       decoration: const InputDecoration(
                         labelText: 'العملة',
                         border: OutlineInputBorder(),
@@ -434,7 +422,7 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
 
               // الحالة
               DropdownButtonFormField<String>(
-                value: _selectedStatus,
+                initialValue: _selectedStatus,
                 decoration: const InputDecoration(
                   labelText: 'الحالة',
                   border: OutlineInputBorder(),
@@ -526,23 +514,12 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
   }
 
   Future<void> _deleteSupplier() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تأكيد الحذف'),
-        content: Text('هل أنت متأكد من حذف المورد "${widget.supplier?.name}"؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-            child: const Text('حذف'),
-          ),
-        ],
-      ),
+    final confirm = await AppDialog.confirm(
+      context,
+      title: 'تأكيد الحذف',
+      message: 'هل أنت متأكد من حذف المورد "${widget.supplier?.name}"؟',
+      confirmLabel: 'حذف',
+      danger: true,
     );
 
     if (confirm == true) {
@@ -553,33 +530,18 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
 
         if (success) {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('تم حذف المورد بنجاح'),
-                backgroundColor: AppColors.success,
-              ),
-            );
+            AppToast.success(context, 'تم حذف المورد بنجاح');
             Navigator.pop(context, true);
           }
         } else {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('فشل في حذف المورد'),
-                backgroundColor: AppColors.danger,
-              ),
-            );
+            AppToast.error(context, 'فشل في حذف المورد');
           }
         }
       } catch (e) {
         if (mounted) setState(() => _isLoading = false);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(ErrorUtils.sanitize(e)),
-              backgroundColor: AppColors.danger,
-            ),
-          );
+          AppToast.error(context, ErrorUtils.sanitize(e));
         }
       }
     }

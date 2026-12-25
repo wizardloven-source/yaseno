@@ -27,7 +27,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"ya_seen_erp_flutter", origin, size)) {
+  // عنوان النافذة هو ما يراه المستخدم في شريط المهام وفي مبدّل النوافذ.
+  // يجب أن يكون الاسم التجاري لا اسم مشروع Flutter الخام.
+  if (!window.Create(L"YAseen ERP", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

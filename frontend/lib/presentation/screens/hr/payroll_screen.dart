@@ -4,6 +4,8 @@ import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../../presentation/widgets/app_toast.dart';
+import '../../../presentation/widgets/app_table.dart';
 
 class PayrollScreen extends StatefulWidget {
   const PayrollScreen({super.key});
@@ -72,8 +74,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
       await _load();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      AppToast.success(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -90,9 +91,10 @@ class _PayrollScreenState extends State<PayrollScreen> {
           content: SizedBox(
             width: 420,
             child: items.isEmpty
-                ? const EmptyState(message: 'لا بنود')
+                ? const EmptyState(icon: Icons.receipt_long, title: 'لا بنود')
                 : SingleChildScrollView(
-                    child: DataTable(
+                    child: AppTableSurface(
+child: DataTable(
                       columns: const [
                         DataColumn(label: Text('الموظف')),
                         DataColumn(label: Text('الإجمالي')),
@@ -108,6 +110,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                         ]);
                       }).toList(),
                     ),
+),
                   ),
           ),
           actions: [
@@ -118,8 +121,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      AppToast.success(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -155,7 +157,10 @@ class _PayrollScreenState extends State<PayrollScreen> {
                 : _error != null
                     ? Center(child: Text(_error!, style: const TextStyle(color: Colors.red)))
                     : _payruns.isEmpty
-                        ? const EmptyState(message: 'لا توجد مسيّرات رواتب')
+                        ? const EmptyState(
+                            icon: Icons.payments_outlined,
+                            title: 'لا توجد مسيّرات رواتب',
+                          )
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.builder(

@@ -7,6 +7,7 @@ import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
 
 class OrderFormScreen extends StatefulWidget {
   final String? orderId;
@@ -54,8 +55,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -64,14 +64,12 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     try {
       await _api.confirmSalesOrder(widget.orderId!);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم تأكيد أمر البيع')));
+        AppToast.success(context, 'تم تأكيد أمر البيع');
         _loadOrder();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -80,14 +78,12 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     try {
       await _api.shipSalesOrder(widget.orderId!);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم تسجيل الشحن')));
+        AppToast.success(context, 'تم تسجيل الشحن');
         _loadOrder();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -96,8 +92,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     try {
       final res = await _api.deliverSalesOrder(widget.orderId!);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تم إنشاء إشعار التسليم')));
+        AppToast.info(context, 'تم إنشاء إشعار التسليم');
         final deliveryId = (res['data'] is Map) ? res['data']['id'] : null;
         if (deliveryId != null) {
           context.push('/sales/deliveries/$deliveryId');
@@ -107,8 +102,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -117,14 +111,12 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     try {
       await _api.createInvoiceFromOrder(widget.orderId!);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم إصدار الفاتورة')));
+        AppToast.success(context, 'تم إصدار الفاتورة');
         _loadOrder();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -135,14 +127,12 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     try {
       await _api.cancelSalesOrder(widget.orderId!, reason: reason);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم إلغاء أمر البيع')));
+        AppToast.success(context, 'تم إلغاء أمر البيع');
         _loadOrder();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -387,7 +377,7 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
         color = AppColors.secondary;
     }
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(

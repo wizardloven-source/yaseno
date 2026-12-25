@@ -7,6 +7,7 @@ import '../../../utils/error_utils.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/app_toast.dart';
 
 class AssetsScreen extends StatefulWidget {
   const AssetsScreen({super.key});
@@ -88,15 +89,11 @@ class _AssetsScreenState extends State<AssetsScreen> {
   }
 
   void _showError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: AppColors.danger),
-    );
+    AppToast.error(context, msg);
   }
 
   void _showSuccess(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: AppColors.success),
-    );
+    AppToast.success(context, msg);
   }
 
   // ── Create Asset ──────────────────────────────────────────────────────────
@@ -157,7 +154,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: selectedType,
+                  initialValue: selectedType,
                   decoration: const InputDecoration(
                     labelText: 'نوع الأصل *',
                     border: OutlineInputBorder(),
@@ -216,7 +213,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: selectedDepMethod,
+                  initialValue: selectedDepMethod,
                   decoration: const InputDecoration(
                     labelText: 'طريقة الإطفاء',
                     border: OutlineInputBorder(),
@@ -274,9 +271,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
                       child: AppButton(
                         onPressed: () {
                           if (nameCtrl.text.isEmpty || codeCtrl.text.isEmpty || costCtrl.text.isEmpty) {
-                            ScaffoldMessenger.of(ctx).showSnackBar(
-                              const SnackBar(content: Text('يرجى ملء الحقول المطلوبة')),
-                            );
+                            AppToast.success(ctx, 'يرجى ملء الحقول المطلوبة');
                             return;
                           }
                           Navigator.pop(ctx, true);
@@ -596,7 +591,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
-                  value: disposalType,
+                  initialValue: disposalType,
                   decoration: const InputDecoration(
                     labelText: 'نوع الإخلاء',
                     border: OutlineInputBorder(),
@@ -693,7 +688,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
-                value: tempType,
+                initialValue: tempType,
                 decoration: const InputDecoration(
                   labelText: 'نوع الأصل',
                   border: OutlineInputBorder(),
@@ -707,7 +702,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: tempStatus,
+                initialValue: tempStatus,
                 decoration: const InputDecoration(
                   labelText: 'الحالة',
                   border: OutlineInputBorder(),
@@ -731,8 +726,8 @@ class _AssetsScreenState extends State<AssetsScreen> {
                 });
                 _loadAssets();
               },
-              child: const Text('مسح الفلتر'),
               style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+              child: const Text('مسح الفلتر'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
@@ -766,7 +761,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
         actions: [
           IconButton(
             icon: Icon(
-              _includeInactive ? Icons.visibility : Icons.visibility_off,
+              _includeInactive ? Icons.history : Icons.history_toggle_off,
             ),
             onPressed: () {
               setState(() {
@@ -903,9 +898,20 @@ class _AssetsScreenState extends State<AssetsScreen> {
               Text('الكود: ${asset['code'] ?? ''}'),
               Row(
                 children: [
-                  Text('النوع: ${_assetTypeLabels[asset['asset_type']] ?? asset['asset_type'] ?? ''}'),
+                  Expanded(
+                    child: Text(
+                        'النوع: ${_assetTypeLabels[asset['asset_type']] ?? asset['asset_type'] ?? ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
                   const SizedBox(width: 12),
-                  Text('التكلفة: ${asset['acquisition_cost'] ?? asset['cost'] ?? 0}'),
+                  Flexible(
+                    child: Text(
+                        'التكلفة: ${asset['acquisition_cost'] ?? asset['cost'] ?? 0}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end),
+                  ),
                 ],
               ),
               if (asset['acquisition_date'] != null)

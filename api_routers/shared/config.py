@@ -26,20 +26,40 @@ from fastapi.responses import JSONResponse
 from jose import JWTError, jwt
 import bcrypt as _bcrypt
 
+# التسجيل إلى ``data/logs/server.log`` يبدأ قبل أي شيء آخر، كي يُسجَّل
+# فشل الإقلاع نفسه. لا يرفع استثناءً أبداً — يعود بـ stderr فقط عند الفشل.
+try:
+    from core.bootstrap.logging_setup import configure_logging
+
+    configure_logging()
+except Exception:  # noqa: BLE001 — السجل لا يُسقط الخادم
+    pass
+
 logger = logging.getLogger(__name__)
 
 # =============================================================================
 # Bootstrap
 # =============================================================================
 from core.bootstrap.startup import get_bootstrap, init_bootstrap
+from core.bootstrap.db_url import describe_env_sources, validate_database_url
 
 try:
     bootstrap = get_bootstrap()
 except Exception as e:
     print(f"Bootstrap not initialized: {e}")
-    db_url = os.getenv("DATABASE_URL")
-    if not db_url:
-        raise RuntimeError("DATABASE_URL environment variable is required.")
+    # التحقّق قبل تمرير الرابط إلى SQLAlchemy: النائب __DATABASE_URL__ أو أي
+    # قيمة غير قابلة للتفكيك كانت تصل إلى create_engine فتنفجر بـ
+    # ArgumentError خام لا يذكر .env ولا الحقل التالف.
+    try:
+        db_url = validate_database_url(
+            os.getenv("DATABASE_URL") or "",
+            source="DATABASE_URL (ملف .env أو متغيّر البيئة)",
+        )
+    except Exception:
+        logger.critical(
+            "فشل إقلاع الخادم: DATABASE_URL غير صالح.\n%s", describe_env_sources()
+        )
+        raise
     bootstrap = init_bootstrap(
         database_url=db_url,
         echo_sql=os.getenv("ECHO_SQL", "false").lower() == "true",
@@ -382,4 +402,11 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     detail = str(exc.detail)
     if ENV == "production" and exc.status_code == 500:
         detail = "خطأ داخلي في الخادم"
-    return JSONResponse(status_code=exc.status_code, content={"success": False, "message": detail, "errors": [detail]})
+    # تمرير ترويسات الاستثناء كما هي: بعض المسارات (مثل /api/setup/bootstrap)
+    # تُرفق رمزاً مميّزاً في ترويسة ليميّز العميل *نوع* الرفض بلا الاعتماد
+    # على مطابقة نصّ الرسالة العربية — وهو ما ينكسر مع أي تعديل لغوي لاحق.
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"success": False, "message": detail, "errors": [detail]},
+        headers=getattr(exc, "headers", None),
+    )

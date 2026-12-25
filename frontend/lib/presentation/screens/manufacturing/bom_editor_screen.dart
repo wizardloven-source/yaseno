@@ -4,6 +4,7 @@ import '../../../utils/error_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
 
 /// M3.5 — BOM editor (محرّر قائمة المواد).
 /// Lists BOMs from `/api/manufacturing/boms` with their lines, and creates a
@@ -83,8 +84,7 @@ class _BomEditorScreenState extends State<BomEditorScreen> {
   Future<void> _save() async {
     final product = _productCtrl.text.trim();
     if (product.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('أدخل رمز المنتج')));
+      AppToast.info(context, 'أدخل رمز المنتج');
       return;
     }
     final lines = <Map<String, dynamic>>[];
@@ -99,8 +99,7 @@ class _BomEditorScreenState extends State<BomEditorScreen> {
       });
     }
     if (lines.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('أضف بنداً واحداً على الأقل')));
+      AppToast.info(context, 'أضف بنداً واحداً على الأقل');
       return;
     }
     setState(() => _saving = true);
@@ -110,8 +109,7 @@ class _BomEditorScreenState extends State<BomEditorScreen> {
         'lines': lines,
       });
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم إنشاء BOM لـ $product')));
+      AppToast.info(context, 'تم إنشاء BOM لـ $product');
       _productCtrl.clear();
       for (final m in _lineCtrls) {
         m['component']!.clear();
@@ -121,8 +119,7 @@ class _BomEditorScreenState extends State<BomEditorScreen> {
       await _load();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      AppToast.success(context, ErrorUtils.sanitize(e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -134,7 +131,7 @@ class _BomEditorScreenState extends State<BomEditorScreen> {
       appBar: AppBar(
         title: const Text('محرّر قائمة المواد (BOM)'),
         centerTitle: true,
-        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
+        actions: [IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _load)],
       ),
       body: _buildBody(),
     );

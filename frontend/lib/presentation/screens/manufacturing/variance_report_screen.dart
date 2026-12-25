@@ -54,7 +54,7 @@ class _VarianceReportScreenState extends State<VarianceReportScreen> {
         title: const Text('تقرير فروقات التكلفة'),
         centerTitle: true,
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
       body: _buildBody(),

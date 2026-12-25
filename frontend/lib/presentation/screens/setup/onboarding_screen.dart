@@ -11,6 +11,8 @@ import 'package:ya_seen_erp_flutter/services/onboarding_service.dart';
 import 'package:ya_seen_erp_flutter/services/setup_strings.dart';
 import 'package:ya_seen_erp_flutter/theme/app_colors.dart';
 import 'package:ya_seen_erp_flutter/theme/app_text_styles.dart';
+import '../../widgets/app_dialog.dart';
+import '../../widgets/app_toast.dart';
 
 /// قالب دليل الحسابات المبسط (18 حساباً): (code, اسم عربي, اسم إنجليزي, نوع, parent)
 const List<List<String>> _chartTemplate = [
@@ -217,7 +219,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       final bytes = result.files.single.bytes!;
       setState(() => _logoBase64 = base64Encode(bytes));
     } catch (_) {
-      _snack(_l10n.t('errorOccurred') + 'logo');
+      _snack('${_l10n.t('errorOccurred')}logo');
     }
   }
 
@@ -401,30 +403,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     required String body,
     required String confirmLabel,
   }) {
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(_l10n.t('back')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(confirmLabel),
-          ),
-        ],
-      ),
+    return AppDialog.confirm(
+      context,
+      title: title,
+      message: body,
+      confirmLabel: confirmLabel,
+      cancelLabel: _l10n.t('back'),
+      icon: Icons.help_outline,
     );
   }
 
   void _snack(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
-    );
+    AppToast.info(context, msg);
   }
 
   // =========================================================================
@@ -522,7 +513,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.15),
+                  color: Colors.white.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(meta.icon, color: Colors.white, size: 26),
@@ -739,7 +730,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: AppColors.cardBorder),
+            side: const BorderSide(color: AppColors.cardBorder),
           ),
           child: SwitchListTile(
             value: _multiCurrency,
@@ -766,7 +757,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: AppColors.cardBorder),
+            side: const BorderSide(color: AppColors.cardBorder),
           ),
           child: CheckboxListTile(
             value: _createChart,
@@ -874,7 +865,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: AppColors.cardBorder),
+            side: const BorderSide(color: AppColors.cardBorder),
           ),
           child: Row(
             children: [
@@ -913,7 +904,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 12),
         Align(
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: OutlinedButton.icon(
             onPressed: _busy ? null : _addUser,
             icon: const Icon(Icons.person_add),
@@ -1099,7 +1090,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _credentialsRaw = content;
         _credsPath = path.split(Platform.pathSeparator).last;
       });
-      _snack('${_l10n.t('syncFileSelected')}${_credsPath}');
+      _snack('${_l10n.t('syncFileSelected')}$_credsPath');
     } catch (_) {
       _snack(_l10n.t('syncInvalidCreds'));
     }
@@ -1398,7 +1389,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: AppColors.cardBorder),
+        side: const BorderSide(color: AppColors.cardBorder),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),

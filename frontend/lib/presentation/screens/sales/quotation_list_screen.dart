@@ -116,7 +116,7 @@ class _QuotationListScreenState extends State<QuotationListScreen> {
               const PopupMenuItem(value: 'rejected', child: Text('مرفوض')),
             ],
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadQuotations),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _loadQuotations),
         ],
       ),
       body: _buildBody(),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:ya_seen_erp_flutter/routes/app_router.dart';
+import 'package:ya_seen_erp_flutter/services/api_service.dart';
 import 'package:ya_seen_erp_flutter/services/api_client.dart';
 import 'package:ya_seen_erp_flutter/services/onboarding_service.dart';
 import 'package:ya_seen_erp_flutter/presentation/providers/auth_provider.dart';
@@ -11,11 +12,47 @@ import 'package:ya_seen_erp_flutter/presentation/providers/funds_provider.dart';
 import 'package:ya_seen_erp_flutter/presentation/providers/invoicing_provider.dart';
 import 'package:ya_seen_erp_flutter/presentation/providers/purchasing_provider.dart';
 import 'package:ya_seen_erp_flutter/presentation/providers/theme_provider.dart';
+import 'package:ya_seen_erp_flutter/theme/app_colors.dart';
 import 'package:ya_seen_erp_flutter/theme/app_theme.dart';
 import 'utils/error_logger.dart';
 
 void _handleError(Object error, StackTrace stack) {
   ErrorLogger.log('UncaughtError', error, stack);
+}
+
+/// يستورد `ui_theme` من الخادم حين لا يوجد تفضيل محلي على هذا الجهاز.
+///
+/// لا يفشل الإقلاع إن تعذّر الاتصال: يبقى الوضع الافتراضي (داكن).
+Future<void> _adoptServerTheme(ThemeProvider themeProvider) async {
+  // لا نعود مبكراً إن كان الوضع محلياً فقط: تفضيل التباين العالي يُستورد
+  // مستقلاً، وقد لا يكون محفوظاً على هذا الجهاز بعد.
+  if (themeProvider.hasLocalModePreference &&
+      themeProvider.hasLocalHighContrastPreference) {
+    return;
+  }
+  try {
+    final res = await ApiService().getSettings();
+    final data = res['data'] is Map
+        ? Map<String, dynamic>.from(res['data'] as Map)
+        : res;
+    // مفاتيح الواجهة (`ui_*`) تُحفظ في قسم `advanced` لا في جذر الاستجابة
+    // (settings_screen يرسلها ضمن `request.advanced`، والخادم يعيد كل مفتاح
+    // محفوظ غير معروف في القائمة الافتراضية داخل `data.advanced`).
+    final advanced = data['advanced'] is Map
+        ? Map<String, dynamic>.from(data['advanced'] as Map)
+        : const <String, dynamic>{};
+    String pick(String key) {
+      final v = data[key] ?? advanced[key];
+      return v == null ? '' : '$v';
+    }
+
+    final value = pick('ui_theme').trim();
+    if (value.isNotEmpty) await themeProvider.adoptServerMode(value);
+    final hc = pick('ui_high_contrast').trim();
+    if (hc.isNotEmpty) await themeProvider.adoptServerHighContrast(hc);
+  } catch (e) {
+    ErrorLogger.log('ThemeSync', e, StackTrace.current);
+  }
 }
 
 Future<void> main() async {
@@ -47,6 +84,7 @@ Future<void> main() async {
     await themeProvider.load();
     if (ApiClient().isAuthenticated) {
       await authProvider.loadCurrentUser();
+      await _adoptServerTheme(themeProvider);
     }
     runApp(MyApp(authProvider: authProvider, themeProvider: themeProvider));
   }, _handleError);
@@ -82,6 +120,46 @@ class MyApp extends StatelessWidget {
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: themeProvider.mode,
+          // يطبّق تفضيلات المظهر المحلية (حجم الخط، عائلة الخط، الحركات)
+          // على كل الشجرة دون إعادة بناء الـ Router.
+          builder: (context, child) {
+            final mq = MediaQuery.of(context);
+            final baseTheme = Theme.of(context);
+            final hc = themeProvider.highContrast
+                ? HighContrast.on
+                : HighContrast.off;
+            final themed = themeProvider.highContrast
+                ? AppTheme.withHighContrast(baseTheme)
+                : baseTheme;
+            // ندمج مع أي امتداد قائم كي لا نُسقطه (القائمة اليوم فارغة،
+            // لكن الدمج يجعل الإضافة المستقبلية آمنة).
+            // `ThemeData.extensions` خريطة وليست قائمة، لذلك نأخذ قيمها.
+            final List<ThemeExtension<dynamic>> extensions =
+                <ThemeExtension<dynamic>>[];
+            for (final existing in themed.extensions.values) {
+              extensions.add(existing);
+            }
+            extensions.add(hc);
+            return MediaQuery(
+              data: mq.copyWith(
+                textScaler: TextScaler.linear(themeProvider.fontScale),
+                disableAnimations: !themeProvider.animationsEnabled,
+              ),
+              child: Theme(
+                data: themed
+                    .copyWith(
+                      textTheme: themed.textTheme
+                          .apply(fontFamily: themeProvider.fontFamily),
+                      primaryTextTheme: themed.primaryTextTheme
+                          .apply(fontFamily: themeProvider.fontFamily),
+                    )
+                    // يُحقَن هنا لا في AppTheme لأن السمتين ثابتتان؛ كل
+                    // مساعدات AppColors.*For(context) تقرأه من Theme.of.
+                    .copyWith(extensions: extensions),
+                child: child ?? const SizedBox.shrink(),
+              ),
+            );
+          },
           routerConfig: AppRouter.router,
           debugShowCheckedModeBanner: false,
         ),

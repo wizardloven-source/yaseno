@@ -134,7 +134,7 @@ class _SetupTourScreenState extends State<SetupTourScreen> {
               borderRadius: BorderRadius.circular(32),
               boxShadow: [
                 BoxShadow(
-                  color: s.color.withOpacity(0.3),
+                  color: s.color.withValues(alpha: 0.3),
                   blurRadius: 28,
                   offset: const Offset(0, 10),
                 ),
@@ -169,7 +169,7 @@ class _SetupTourScreenState extends State<SetupTourScreen> {
               borderRadius: BorderRadius.circular(32),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.success.withOpacity(0.3),
+                  color: AppColors.success.withValues(alpha: 0.3),
                   blurRadius: 28,
                   offset: const Offset(0, 10),
                 ),

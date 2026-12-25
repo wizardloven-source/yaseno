@@ -1,8 +1,10 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../services/api_service.dart';
 import '../../../services/api_client.dart';
+import '../../../services/pdf_invoice_service.dart';
+import '../../../services/print_dispatch.dart';
 import '../../../models/invoicing/invoice_model.dart';
 import '../../../data/repositories/product_repository.dart';
 import '../../../data/models/product_model.dart';
@@ -12,6 +14,7 @@ import '../../../theme/app_text_styles.dart';
 import '../../../utils/currency_helper.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
+import '../../widgets/app_toast.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
@@ -32,6 +35,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
   InvoiceModel? _invoice;
   bool _isLoading = true;
   String? _error;
+  bool _isPrinting = false;
 
   @override
   void initState() {
@@ -56,6 +60,44 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
         _error = ErrorUtils.sanitize(e);
         _isLoading = false;
       });
+    }
+  }
+
+  /// يطبع الفاتورة على الورق عبر خدمة PDF، مع خيار معاينة وإرسال.
+  ///
+  /// يقرأ هوية المنشأة وخيارات الطباعة (`print_*`) من `GET /api/settings`
+  /// عند كل طباعة حتى تعكس التغييرات الأخيرة في الإعدادات.
+  Future<void> _printInvoice() async {
+    final invoice = _invoice;
+    if (invoice == null || _isPrinting) return;
+    setState(() => _isPrinting = true);
+    try {
+      final settings = await _api.getSettings();
+      final data = settings['data'] is Map
+          ? Map<String, dynamic>.from(settings['data'] as Map)
+          : <String, dynamic>{};
+      final raw = <String, dynamic>{...data, ...settings};
+      final options = InvoicePrintOptions.fromSettings(raw);
+      final bytes = await PdfInvoiceService.instance.generateInvoicePdfBytes(
+        invoice,
+        companyInfo: raw,
+        options: options,
+      );
+      if (!mounted) return;
+      await PrintDispatch.send(
+        bytes: bytes,
+        documentName: 'invoice-${invoice.number ?? invoice.id}',
+        preferredPrinter: PrintDispatch.preferredFrom(raw),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.error(
+        context,
+        'تعذّرت طباعة الفاتورة',
+        details: ErrorUtils.sanitize(e),
+      );
+    } finally {
+      if (mounted) setState(() => _isPrinting = false);
     }
   }
 
@@ -442,6 +484,18 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
         ),
         centerTitle: true,
         actions: [
+          if (_invoice != null)
+            IconButton(
+              icon: _isPrinting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.print_outlined),
+              onPressed: _isPrinting ? null : _printInvoice,
+              tooltip: 'طباعة',
+            ),
           if (_invoice != null && _invoice!.isDraft) ...[
             // الإخفاء تحسين للواجهة فقط؛ الخادم هو الحاكم
             // (invoicing.post_invoice).

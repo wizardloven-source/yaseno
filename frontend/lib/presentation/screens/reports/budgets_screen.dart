@@ -10,6 +10,9 @@ import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/ai_explain_button.dart';
+import '../../../presentation/widgets/app_table.dart';
 
 class BudgetsScreen extends StatefulWidget {
   const BudgetsScreen({super.key});
@@ -31,7 +34,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   bool _bvaLoading = false;
   String? _bvaError;
 
-  String _currencySymbol = 'د.ع';
+  String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
 
   @override
   void initState() {
@@ -45,7 +48,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       final res = await _api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? 'د.ع');
+        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
       }
     } catch (_) {}
   }
@@ -124,10 +127,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
 
   void _showSnack(String message, {bool isError = true}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(message),
-      backgroundColor: isError ? AppColors.danger : AppColors.success,
-    ));
+    AppToast.error(context, message);
   }
 
   Decimal _num(dynamic v) => parseMoney(v) ?? Decimal.zero;
@@ -170,7 +170,33 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
           title: const Text('الموازنات'),
           centerTitle: true,
           actions: [
-            IconButton(icon: const Icon(Icons.refresh), onPressed: _loadData),
+            AiExplainButton(
+              compact: true,
+              recordKind: 'report',
+              recordId: 'budgets',
+              label: 'اشرح الموازنات',
+              question: 'اشرح هذه الموازنات: هل الانحرافات جوهرية؟ '
+                  'وأي بنود تجاوزت الموازنة فعلياً وما سبب ذلك المحتمل؟',
+              summaryBuilder: () => <String, dynamic>{
+                'report': 'الموازنات',
+                'currency': _currencySymbol,
+                'budgets_count': _budgets.length,
+                'budgets': _budgets.take(15).map((b) => <String, dynamic>{
+                      'name': b['name'] ?? '',
+                      'period_start': b['period_start'] ?? '',
+                      'period_end': b['period_end'] ?? '',
+                      'status': b['status'] ?? '',
+                    }).toList(),
+                'selected_budget': _selectedBudgetId ?? '',
+                'budget_vs_actual': _bvaItems.take(30).map((item) => <String, dynamic>{
+                      'account': item['account_name'] ?? item['name'] ?? item['account_code'] ?? '',
+                      'budget': item['budget'],
+                      'actual': item['actual'],
+                      'variance': item['variance'],
+                    }).toList(),
+              },
+            ),
+            IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _loadData),
           ],
           bottom: const TabBar(
             tabs: [
@@ -237,7 +263,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppDimens.radiusCard)),
           child: ListTile(
             leading: CircleAvatar(
-              backgroundColor: _statusColor(status).withOpacity(0.1),
+              backgroundColor: _statusColor(status).withValues(alpha: 0.1),
               child: Icon(Icons.pie_chart, color: _statusColor(status)),
             ),
             title: Text('${b['name'] ?? 'موازنة'}',
@@ -247,7 +273,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
             trailing: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: _statusColor(status).withOpacity(0.1),
+                color: _statusColor(status).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(_statusLabel(status),
@@ -272,7 +298,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: _selectedBudgetId,
+                  initialValue: _selectedBudgetId,
                   decoration: const InputDecoration(
                     labelText: 'الموازنة',
                     border: OutlineInputBorder(),
@@ -333,7 +359,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       scrollDirection: Axis.vertical,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        child: DataTable(
+        child: AppTableSurface(
+child: DataTable(
           columnSpacing: 24,
           columns: const [
             DataColumn(label: Text('الحساب')),
@@ -392,6 +419,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
             ),
           ],
         ),
+),
       ),
     );
   }
@@ -465,9 +493,7 @@ class _NewBudgetDialogState extends State<_NewBudgetDialog> {
       }
     }
     if (lines.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أضف بندًا واحدًا على الأقل بحساب ومبلغ صحيح')),
-      );
+      AppToast.info(context, 'أضف بندًا واحدًا على الأقل بحساب ومبلغ صحيح');
       return;
     }
     setState(() => _isSaving = true);
@@ -538,7 +564,7 @@ class _NewBudgetDialogState extends State<_NewBudgetDialog> {
                         Expanded(
                           flex: 3,
                           child: DropdownButtonFormField<String>(
-                            value: line.accountCode,
+                            initialValue: line.accountCode,
                             decoration: const InputDecoration(
                               labelText: 'الحساب',
                               border: OutlineInputBorder(),
@@ -587,7 +613,7 @@ class _NewBudgetDialogState extends State<_NewBudgetDialog> {
                   );
                 }),
                 Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: AlignmentDirectional.centerStart,
                   child: TextButton.icon(
                     onPressed: () => setState(() => _lines.add(_BudgetLine())),
                     icon: const Icon(Icons.add),

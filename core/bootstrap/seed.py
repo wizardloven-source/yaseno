@@ -251,6 +251,20 @@ PERMISSION_CATALOGUE = [
     # buyer's call in Settings -> Roles, not something a catalogue entry
     # decides.
     ("imports.manage_import", "استيراد بيانات", "imports"),
+
+    # Cheques / commercial papers (الحزمة المتقدمة الثانية - M5.00)
+    ("cheques.create_cheque", "تسجيل شيك جديد", "cheques"),
+    ("cheques.deposit_cheque", "إيداع شيك للتحصيل", "cheques"),
+    ("cheques.collect_cheque", "تأكيد تحصيل شيك", "cheques"),
+    ("cheques.bounce_cheque", "تسجيل ارتداد شيك", "cheques"),
+    ("cheques.view_cheques", "عرض الشيكات", "cheques"),
+
+    # Payroll & advances (الحزمة المتقدمة الثانية - M5.02)
+    ("payroll.manage_employees", "إدارة بطاقات الموظفين", "payroll"),
+    ("payroll.create_advance", "تسجيل سلفة أو مكافأة للموظف", "payroll"),
+    ("payroll.generate_run", "توليد مسير رواتب", "payroll"),
+    ("payroll.approve_run", "اعتماد مسير الرواتب وترحيل القيد", "payroll"),
+    ("payroll.view_payroll", "عرض مسيرات الرواتب", "payroll"),
 ]
 
 class SeedData:
@@ -278,15 +292,68 @@ class SeedData:
         
         logger.info("🌱 Starting data seeding...")
         
-        self._seed_permissions(uow)
-        self._seed_roles(uow)
-        self._seed_admin_user(uow)
+        self.seed_auth_structure(uow)
+        # راية اختيارية: تثبيت عميل جديد يبدأ **بلا مستخدمين** حتى يُنشئ
+        # مديره من معالج الإعداد الأولي (المشغّل يكتب SEED_ADMIN_USER=false).
+        # الأدوار والصلاحيات والعملات والتقويم تُزرع دائماً — هي بنية لا
+        # بيانات دخول، ويحتاجها المعالج ليربط المدير بدور admin.
+        if self._seed_admin_user_enabled():
+            self._seed_admin_user(uow)
+        else:
+            logger.info("   ℹ️ Admin user seeding skipped (SEED_ADMIN_USER=false)")
         self._seed_fiscal_year(uow)
         self._seed_tax_rules(uow)
         self._seed_currencies(uow)
         
         self._seeded = True
         logger.info("✅ Data seeding completed")
+
+    def seed_auth_structure(self, uow) -> None:
+        """
+        زرع بنية المصادقة: الصلاحيات ثم الأدوار — بلا أي حساب دخول.
+
+        تُفصل عن `seed_all` لأنها ليست «بيانات افتراضية» بل **بنية لازمة**
+        للتشغيل: معالج الإعداد الأولي يبحث عن دور `admin` ليربط به المدير،
+        وغيابه يجعله يرفض كل محاولة بخطأ «النظام غير جاهز» إلى الأبد.
+
+        الدالتان آمنتان للتكرار (تتحقّقان من الوجود قبل الإدراج)، فاستدعاؤها
+        عند كل إقلاع لا يضاعف الصفوف ولا يمسّ أدواراً عدّلها المستخدم.
+        """
+        self._seed_permissions(uow)
+        self._seed_roles(uow)
+
+    def seed_reference_currencies(self, uow) -> None:
+        """
+        زرع العملات المرجعية فقط — بلا سنة مالية ولا قواعد ضريبية.
+
+        تفصلها عن `seed_all` لأنها مرجع لا بيانات تشغيل: المنشأة تحتاج
+        عملة أساسية لتظهر مبالغها، ومعالج الإعداد الأولي يثبّت عملة
+        المستخدم على صف موجود. آمنة للتكرار (تتحقّق من الكود أولاً).
+        """
+        self._seed_currencies(uow)
+    
+    @staticmethod
+    def _seed_admin_user_enabled() -> bool:
+        """
+        هل يُزرع حساب admin الافتراضي؟
+        
+        الافتراضي True حفاظاً على التوافق (اختبارات، نشر تطويري، عميل قائم
+        لا يملك الراية في .env). التثبيت الرسمي للعميل يضبطها false لأن
+        المعالج الأولي هو من ينشئ المدير، وكلمة سر معروفة منشورة في الكود
+        (Admin@123!) ليست مقبولة لحساب سوبر أدمن على جهاز عميل.
+        """
+        import os
+        flag = os.getenv("SEED_ADMIN_USER", "").strip().lower()
+        # الراية الصريحة هي المرجع الأول: .env قد يحمل ADMIN_PASSWORD قديماً،
+        # ولا يجوز أن يُبطل قرار «لا مدير افتراضي».
+        if flag in ("false", "0", "no", "off"):
+            return False
+        if flag in ("true", "1", "yes", "on"):
+            return True
+        # بلا راية: ADMIN_PASSWORD صريح في البيئة = طلب صريح لإنشاء الحساب.
+        if os.getenv("ADMIN_PASSWORD", "").strip():
+            return True
+        return True
     
     # =========================================================================
     # الصلاحيات (Permissions)

@@ -95,10 +95,10 @@ class FixedAssetService:
         self,
         uow: IUnitOfWork,
         posting_engine: PostingEngine,
-        depreciation_account: AccountCode = AccountCode("5070"),  # مصروف الإهلاك
-        accumulated_depreciation_account: AccountCode = AccountCode("1060"),  # الإهلاك المتراكم
-        gain_loss_account: AccountCode = AccountCode("5990"),  # أرباح/خسائر بيع الأصول
-        asset_account: AccountCode = AccountCode("1050"),  # الأصول الثابتة
+        depreciation_account: AccountCode = AccountCode("5140"),  # مصروف الإهلاك
+        accumulated_depreciation_account: AccountCode = AccountCode("1510"),  # الإهلاك المتراكم
+        gain_loss_account: AccountCode = AccountCode("5250"),  # أرباح/خسائر بيع الأصول
+        asset_account: AccountCode = AccountCode("1500"),  # الأصول الثابتة
     ):
         self._uow = uow
         self._posting_engine = posting_engine

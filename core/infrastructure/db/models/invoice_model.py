@@ -104,7 +104,7 @@ class InvoiceModel(Base):
         Index("idx_invoices_journal", "journal_entry_id"),
         Index("idx_invoices_site", "site_id"),
         Index("idx_invoices_fund", "fund_id"),
-        CheckConstraint("total_amount >= 0", name="non_negative_total"),
+        CheckConstraint("total_amount >= 0 OR notes LIKE '%مرتجع%'", name="non_negative_total"),
     )
     
     def __repr__(self) -> str:
@@ -130,9 +130,24 @@ class InvoiceLineModel(Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(15, 3), nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)
+
+    # ─── الخصم على مستوى السطر (ورقة المبيعات السريعة) ─────────
+    # discount_percent: نسبة مئوية اختيارية (0..100).
+    # discount_amount: مبلغ الخصم المحسوب والمخزَّن فعلياً — مصدر الحقيقة الوحيد.
+    # net_amount: صافي السطر بعد الخصم = (quantity × unit_price) − discount_amount.
+    discount_percent: Mapped[Decimal] = mapped_column(
+        Numeric(9, 4), default=Decimal('0'), nullable=False
+    )
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(15, 2), default=Decimal('0'), nullable=False
+    )
+    net_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
     
     currency: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
     notes: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+
+    # مرجع السطر الإداري (لا أثر مالي عليه). قابل للتعديل حتى بعد الترحيل.
+    reference: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     
     line_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     
@@ -140,7 +155,7 @@ class InvoiceLineModel(Base):
     invoice: Mapped["InvoiceModel"] = relationship("InvoiceModel", back_populates="lines")
     
     __table_args__ = (
-        CheckConstraint("quantity > 0", name="positive_quantity"),
+        CheckConstraint("quantity != 0", name="non_zero_quantity"),
         CheckConstraint("unit_price >= 0", name="non_negative_price"),
         Index("idx_il_invoice", "invoice_id", "line_order"),
     )

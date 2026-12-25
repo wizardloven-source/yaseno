@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
 import '../../services/import/excel_import_engine.dart';
 import '../../services/import/import_definitions.dart';
+import '../../presentation/widgets/app_toast.dart';
+import '../../presentation/widgets/app_table.dart';
 
 /// يفتح الشاشة من أي مكان.
 Future<void> showExcelImport({
@@ -160,7 +162,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
       } on Exception catch (e) {
         if (!mounted) return;
         setState(() => _importing = false);
-        _showError('فشل الاستيراد على الخادم: ${e.toString().length > 200 ? e.toString().substring(0, 200) : e}');
+        _showError('فشل الاستيراد: ${e.toString().length > 200 ? e.toString().substring(0, 200) : e}');
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 600));
@@ -200,8 +202,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
 
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    AppToast.success(context, message);
   }
 
   List<Map<String, String>> get _previewRows {
@@ -333,7 +334,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
             const SizedBox(height: 8),
             Text(
               widget.serverImport
-                  ? '${_fields.length} حقل مدعوم · تتم المعالجة كاملة على الخادم'
+                  ? '${_fields.length} حقل مدعوم · تتم المعالجة كاملة في النظام'
                   : '${_fields.length} حقل مدعوم · حتى 1000 صف',
               style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
@@ -415,7 +416,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
                 Expanded(
                   child: Text(
                     widget.serverImport
-                        ? 'تم اكتشاف ${analysis.headers.length} عموداً و ${analysis.rows.length} صفاً. سيُعالَج الملف بالكامل على الخادم دفعة واحدة مع توليد الأكواد والقيم الافتراضية تلقائياً.'
+                        ? 'تم اكتشاف ${analysis.headers.length} عموداً و ${analysis.rows.length} صفاً. سيُعالَج الملف بالكامل داخل النظام دفعة واحدة مع توليد الأكواد والقيم الافتراضية تلقائياً.'
                         : 'تم اكتشاف ${analysis.headers.length} عموداً و ${analysis.rows.length} صفاً. تأكد من تطابق الحقول المطلوبة ثم ابدأ الاستيراد.',
                     style: TextStyle(
                         fontSize: 13,
@@ -537,7 +538,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'العملة الأساسية: $_baseCurrency · معالجة الخادم تتولى توليد الأكواد الناقصة والقيم الافتراضية.',
+                      'العملة الأساسية: $_baseCurrency · المعالجة تتولى توليد الأكواد الناقصة والقيم الافتراضية.',
                       style: TextStyle(
                         fontSize: 11,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -628,7 +629,8 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
     final rows = _previewRows;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: DataTable(
+      child: AppTableSurface(
+child: DataTable(
         headingRowHeight: 36,
         dataRowMinHeight: 32,
         dataRowMaxHeight: 32,
@@ -661,6 +663,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
             ]),
         ],
       ),
+),
     );
   }
 
@@ -678,7 +681,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
             Text(
               _importing
                   ? (widget.serverImport
-                      ? 'جارٍ معالجة الملف على الخادم...'
+                      ? 'جارٍ معالجة الملف...'
                       : 'جارٍ استيراد البيانات...')
                   : 'اكتمل الاستيراد',
               style: Theme.of(context).textTheme.titleLarge,
@@ -714,7 +717,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
               Text('يرجى عدم إغلاق الشاشة أثناء الاستيراد',
                   style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
             if (_importing && widget.serverImport)
-              Text('لا تغلق الشاشة؛ يعود الرد فور انتهاء الخادم من المعالجة',
+              Text('لا تغلق الشاشة؛ يعود الرد فور انتهاء المعالجة',
                   style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
           ],
         ),

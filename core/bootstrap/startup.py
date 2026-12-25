@@ -13,6 +13,7 @@ import inspect
 from contextlib import contextmanager
 
 from .config import BootstrapConfig
+from .db_url import validate_database_url
 from .container import DependencyContainer, ServiceLifetime
 from .modules import register_all_modules
 from .seed import SeedData
@@ -90,6 +91,9 @@ class Bootstrap:
         # 4. تسجيل جميع الوحدات
         register_all_modules(self._container, self._config.__dict__)
         
+        # 🔁 M4.02 تنفيذ القيود الدورية المستحقة (بعد تسجيل ناقل الأوامر)
+        self._run_due_recurring_entries()
+        
         # 5. تهيئة الأمان
         if self._config.enable_auth:
             self._initialize_security()
@@ -98,11 +102,51 @@ class Bootstrap:
         self._initialize_fiscal_service()
         
         # 7. إدخال البيانات الافتراضية (بعد إنشاء الجداول)
+        # بنية المصادقة (الصلاحيات والأدوار) تُزرع **دائماً** لا خلف راية
+        # `seed_data`: هي بنية لا بيانات تجارية، ومعالج الإعداد الأولي يحتاج
+        # دور admin ليربط به المدير. حجبها كان يجعل النظام يرفض التهيئة
+        # برسالة «غير جاهز» على كل جهاز فيه PostgreSQL جاهز مسبقاً (حيث لا
+        # يُفعّل المشغّل `SEED_DATA`). الزرع آمن للتكرار فلا يتضاعف شيء.
+        self.seed_auth_structure()
         if self._config.seed_data:
             self.seed_default_data()
         
         self._initialized = True
         logger.info("✅ Bootstrap initialized successfully")
+    
+    # =========================================================================
+    # 🔁 القيود الدورية المجدولة — تنفيذ المستحق عند الإقلاع
+    # =========================================================================
+    
+    def _run_due_recurring_entries(self) -> None:
+        """
+        توليد القيود الدورية المستحقة مرة واحدة عند إقلاع الخادم.
+        
+        لا تُسقط هذه الخطوة الإقلاع عند الفشل: المحاسبة يجب أن تبقى متاحة
+        حتى لو تعذّر توليد قيد دوري واحد، والأخطاء تُسجَّل فقط.
+        """
+        try:
+            from core.application.accounting.recurring_service import (
+                process_due_recurring_entries,
+            )
+            
+            command_bus = self._container.resolve("command_bus")
+            with self._session_factory.create_session() as rec_session:
+                stats = process_due_recurring_entries(
+                    rec_session, command_bus=command_bus
+                )
+                rec_session.commit()
+            
+            if stats.get("generated"):
+                print(
+                    "\n[RECURRING] Generated {} recurring entries at startup".format(
+                        stats["generated"]
+                    )
+                )
+            for err in stats.get("errors", []):
+                logger.warning(f"[RECURRING] {err}")
+        except Exception as e:
+            logger.warning(f"[RECURRING] Startup run skipped: {e}")
     
     # =========================================================================
     # تهيئة خدمة الوقت
@@ -134,13 +178,42 @@ class Bootstrap:
     def _initialize_database(self) -> None:
         """تهيئة قاعدة البيانات"""
         logger.info("🗄️ Initializing Database...")
+
+        # ✅ تجهيز ذاتي: إنشاء قاعدة البيانات إن لم تكن موجودة (PostgreSQL فقط).
+        # المشغّل (launcher.exe) لا يملك سائق PostgreSQL، لذا تكون هذه الخطوة
+        # هنا — قبل إنشاء SessionFactory — حتى لا يفشل الإقلاع عند أول تشغيل
+        # على جهاز نُصِّب عليه PostgreSQL للتوّ ولم تُنشأ فيه قاعدة erpya بعد.
+        try:
+            from core.bootstrap.pg_bootstrap import ensure_database
+
+            status = ensure_database(self._config.database_url, echo=logger.info)
+            logger.info("   database provisioning: %s", status)
+        except Exception as exc:  # noqa: BLE001 — لا نُسقط الإقلاع هنا
+            logger.warning("⚠️ database provisioning skipped: %s", exc)
         
-        self._session_factory = SessionFactory(
-            connection_string=self._config.database_url,
-            echo=self._config.echo_sql,
-            pool_size=self._config.pool_size,
-            max_overflow=self._config.max_overflow
-        )
+        try:
+            self._session_factory = SessionFactory(
+                connection_string=self._config.database_url,
+                echo=self._config.echo_sql,
+                pool_size=self._config.pool_size,
+                max_overflow=self._config.max_overflow
+            )
+        except Exception as exc:
+            # create_engine يرفع ArgumentError خاماً («Could not parse
+            # SQLAlchemy URL from given URL string») وهو لا يقول للمستخدم أي
+            # ملف يُصلح. نُضيف السياق ونُبقي السبب الأصلي مسجولاً.
+            if "Could not parse SQLAlchemy URL" in str(exc):
+                from .db_url import describe_env_sources, mask_url
+
+                raise RuntimeError(
+                    "تعذّر على النظام قراءة رابط قاعدة البيانات.\n"
+                    "القيمة الحالية: %s\n%s"
+                    % (
+                        mask_url(self._config.database_url),
+                        describe_env_sources(),
+                    )
+                ) from exc
+            raise
         
         self._container.register_instance("session_factory", self._session_factory)
         
@@ -405,28 +478,117 @@ class Bootstrap:
                 if "created_at" in erh_cols:
                     conn.execute(text("CREATE INDEX IF NOT EXISTS idx_erh_created ON exchange_rate_history (created_at)"))
                 
-                iqd_rates = '[{"from_currency":"IQD","to_currency":"USD","rate":0.00076},{"from_currency":"IQD","to_currency":"EUR","rate":0.00070}]'
-                usd_rates = '[{"from_currency":"USD","to_currency":"IQD","rate":1310.00},{"from_currency":"USD","to_currency":"EUR","rate":0.92}]'
-                eur_rates = '[{"from_currency":"EUR","to_currency":"USD","rate":1.09},{"from_currency":"EUR","to_currency":"IQD","rate":1430.00}]'
+                # ── العملات الافتراضية ────────────────────────────────────
+                # الترتيب مقصود: الدولار أولاً وهو العملة الأساسية (is_base).
+                # ثم الليرة السورية، الريال السعودي، الدينار الكويتي، وأخيراً
+                # الدينار العراقي واليورو كعملات إضافية غير أساسية.
+                #
+                # القاعدة: الإدراج لا يمسّ صفّاً موجوداً (WHERE NOT EXISTS)،
+                # فلا يُفقد أي تعديل أجراه المستخدم على عملة قائمة، ولا تُحذف
+                # أي بيانات. تعيين العملة الأساسية يتم في خطوة منفصلة أدناه.
+                default_currencies = [
+                    # (code, name, symbol, decimal_places, rates_json)
+                    (
+                        "USD", "دولار أمريكي", "$", 2,
+                        '[{"from_currency":"USD","to_currency":"SYP","rate":13000.00},'
+                        '{"from_currency":"USD","to_currency":"IQD","rate":1310.00},'
+                        '{"from_currency":"USD","to_currency":"SAR","rate":3.75},'
+                        '{"from_currency":"USD","to_currency":"KWD","rate":0.3070},'
+                        '{"from_currency":"USD","to_currency":"EUR","rate":0.9200}]',
+                    ),
+                    (
+                        "SYP", "ليرة سورية", "ل.س", 2,
+                        '[{"from_currency":"SYP","to_currency":"USD","rate":0.0000769},'
+                        '{"from_currency":"SYP","to_currency":"IQD","rate":0.1008},'
+                        '{"from_currency":"SYP","to_currency":"SAR","rate":0.000288}]',
+                    ),
+                    (
+                        "SAR", "ريال سعودي", "ر.س", 2,
+                        '[{"from_currency":"SAR","to_currency":"USD","rate":0.2667},'
+                        '{"from_currency":"SAR","to_currency":"SYP","rate":3466.67},'
+                        '{"from_currency":"SAR","to_currency":"IQD","rate":349.33}]',
+                    ),
+                    (
+                        "KWD", "دينار كويتي", "د.ك", 3,
+                        '[{"from_currency":"KWD","to_currency":"USD","rate":3.2573},'
+                        '{"from_currency":"KWD","to_currency":"SYP","rate":42340.00},'
+                        '{"from_currency":"KWD","to_currency":"SAR","rate":12.2150}]',
+                    ),
+                    (
+                        "IQD", "دينار عراقي", "د.ع", 3,
+                        '[{"from_currency":"IQD","to_currency":"USD","rate":0.000763},'
+                        '{"from_currency":"IQD","to_currency":"EUR","rate":0.000702}]',
+                    ),
+                    (
+                        "EUR", "يورو", "€", 2,
+                        '[{"from_currency":"EUR","to_currency":"USD","rate":1.0870},'
+                        '{"from_currency":"EUR","to_currency":"IQD","rate":1424.00}]',
+                    ),
+                ]
 
-                conn.execute(text("""
-                    INSERT INTO currencies (id, code, name, symbol, decimal_places, is_active, is_base, exchange_rates, created_at, created_by, updated_at, updated_by, version)
-                    SELECT gen_random_uuid(), 'IQD', 'دينار عراقي', 'د.ع', 3, TRUE, TRUE,
-                        CAST(:rates AS jsonb), NOW(), 'system', NOW(), 'system', 1
-                    WHERE NOT EXISTS (SELECT 1 FROM currencies WHERE code = 'IQD')
-                """), {"rates": iqd_rates})
-                conn.execute(text("""
-                    INSERT INTO currencies (id, code, name, symbol, decimal_places, is_active, is_base, exchange_rates, created_at, created_by, updated_at, updated_by, version)
-                    SELECT gen_random_uuid(), 'USD', 'دولار أمريكي', '$', 2, FALSE, FALSE,
-                        CAST(:rates AS jsonb), NOW(), 'system', NOW(), 'system', 1
-                    WHERE NOT EXISTS (SELECT 1 FROM currencies WHERE code = 'USD')
-                """), {"rates": usd_rates})
-                conn.execute(text("""
-                    INSERT INTO currencies (id, code, name, symbol, decimal_places, is_active, is_base, exchange_rates, created_at, created_by, updated_at, updated_by, version)
-                    SELECT gen_random_uuid(), 'EUR', 'يورو', '€', 2, FALSE, FALSE,
-                        CAST(:rates AS jsonb), NOW(), 'system', NOW(), 'system', 1
-                    WHERE NOT EXISTS (SELECT 1 FROM currencies WHERE code = 'EUR')
-                """), {"rates": eur_rates})
+                for _code, _name, _symbol, _dp, _rates in default_currencies:
+                    # ⚠️ يجب تحويل (CAST) كل مُعامِل إلى نوعه الصريح: PostgreSQL
+                    # استنتج نوعاً متعارضاً للمُعامِل نفسه في قائمة SELECT
+                    # (text) وفي شرط WHERE مقابل عمود varchar، فأفشل الإدراج
+                    # بخطأ AmbiguousParameter وأُسقطت معه تهيئة الجداول.
+                    conn.execute(text("""
+                        INSERT INTO currencies (id, code, name, symbol, decimal_places, is_active, is_base, exchange_rates, created_at, created_by, updated_at, updated_by, version)
+                        SELECT gen_random_uuid(),
+                            CAST(:code AS VARCHAR(10)),
+                            CAST(:name AS VARCHAR(200)),
+                            CAST(:symbol AS VARCHAR(10)),
+                            CAST(:dp AS INTEGER),
+                            TRUE, FALSE,
+                            CAST(:rates AS jsonb), NOW(), 'system', NOW(), 'system', 1
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM currencies
+                            WHERE code = CAST(:code AS VARCHAR(10))
+                        )
+                    """), {
+                        "code": _code,
+                        "name": _name,
+                        "symbol": _symbol,
+                        "dp": _dp,
+                        "rates": _rates,
+                    })
+
+                # ── تعيين العملة الأساسية ────────────────────────────────
+                # لا نغيّر أساسية اختارها المستخدم. حالتان فقط تُعالجان:
+                #   1) لا توجد أي عملة أساسية  →  نعيّن الدولار.
+                #   2) الأساسية هي الدينار العراقي المُهيّأ آلياً من النظام
+                #      (created_by = 'system') _و_ دفتر اليومية ما زال فارغاً
+                #      →  ننقل الأساسية إلى الدولار. وجود أي قيد محاسبي يمنع
+                #      النقل حفاظاً على سلامة الأرصدة.
+                _base_row = conn.execute(text(
+                    "SELECT code, created_by FROM currencies WHERE is_base = TRUE LIMIT 1"
+                )).fetchone()
+
+                _can_promote_usd = _base_row is None
+                if _base_row is not None and _base_row[0] == "IQD" and (_base_row[1] or "") == "system":
+                    # نتأكد من وجود جدول القيود **قبل** الاستعلام عنه: أي فشل
+                    # داخل المعاملة يُجهضها كلّها في PostgreSQL، فتفشل UPDATE
+                    # التالية برسالة "current transaction is aborted".
+                    _je_exists = conn.execute(text(
+                        "SELECT to_regclass('public.journal_entries') IS NOT NULL"
+                    )).scalar()
+                    _entries = 0
+                    if _je_exists:
+                        _entries = conn.execute(text(
+                            "SELECT COUNT(*) FROM journal_entries"
+                        )).scalar() or 0
+                    _can_promote_usd = (_entries == 0) if _je_exists else False
+
+                if _can_promote_usd:
+                    conn.execute(text(
+                        "UPDATE currencies SET is_base = FALSE, updated_at = NOW(), "
+                        "updated_by = 'system', version = version + 1 "
+                        "WHERE is_base = TRUE AND code <> 'USD'"
+                    ))
+                    conn.execute(text(
+                        "UPDATE currencies SET is_base = TRUE, updated_at = NOW(), "
+                        "updated_by = 'system', version = version + 1 "
+                        "WHERE code = 'USD' AND is_base = FALSE"
+                    ))
                 
                 # إعادة تفعيل التحقق من المفاتيح الخارجية
                 conn.execute(text("SET session_replication_role = 'origin';"))
@@ -948,7 +1110,6 @@ class Bootstrap:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS idx_pos_sessions_terminal ON pos_sessions (terminal_id)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS idx_pos_sessions_user ON pos_sessions (user_id)"))
                 conn.execute(text("ALTER TABLE pos_sessions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"))
-
                 conn.execute(text("""
                     CREATE TABLE IF NOT EXISTS pos_receipts (
                         id VARCHAR(100) PRIMARY KEY,
@@ -1030,6 +1191,17 @@ class Bootstrap:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS idx_sync_ops_device_status ON sync_operations (device_id, status)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS idx_sync_ops_status ON sync_operations (status)"))
                 conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_ops_idem ON sync_operations (idempotency_key) WHERE idempotency_key IS NOT NULL"))
+
+                # ⚠️ ترقية قاعدة قديمة: جداول نُشئت بإصدار أقدم من التهيئة تفتقد
+                # عمود company_id. يجب أن تأتي هذه الخطوة **بعد** إنشاء جميع
+                # الجداول أعلاه، وإلا فشل ALTER على قاعدة جديدة تماماً بخطأ
+                # UndefinedTable (الجداول لم تُنشأ بعد) وأُسقط الإقلاع.
+                for _tbl in ("pos_terminals", "pos_sessions", "pos_receipts",
+                             "pos_returns", "sync_operations"):
+                    conn.execute(text(
+                        f"ALTER TABLE {_tbl} ADD COLUMN IF NOT EXISTS "
+                        "company_id VARCHAR(36) NOT NULL DEFAULT 'default'"
+                    ))
 
                 conn.execute(text("SET session_replication_role = 'origin';"))
                 conn.commit()
@@ -1384,6 +1556,27 @@ class Bootstrap:
                     from core.infrastructure.db.migrations.m310_interop import (
                         ensure_interop_schema,
                     )
+                    from core.infrastructure.db.migrations.m312_crm import (
+                        ensure_crm_schema,
+                    )
+                    from core.infrastructure.db.migrations.m2_sales_returns import (
+                        ensure_sales_returns_schema,
+                    )
+                    from core.infrastructure.db.migrations.m401_product_units_recurring import (
+                        ensure_product_units_recurring_schema,
+                    )
+                    from core.infrastructure.db.migrations.m500_cheques import (
+                        ensure_cheques_schema,
+                    )
+                    from core.infrastructure.db.migrations.m501_fixed_assets_extension import (
+                        ensure_fixed_assets_extension,
+                    )
+                    from core.infrastructure.db.migrations.m502_payroll_advances import (
+                        ensure_payroll_advances_schema,
+                    )
+                    from core.infrastructure.db.migrations.m503_settings_table import (
+                        ensure_settings_schema,
+                    )
                     from sqlalchemy import text
 
                     with self._session_factory.create_session() as uow_session:
@@ -1411,7 +1604,40 @@ class Bootstrap:
                         ensure_interop_schema(uow_session)
                         uow_session.commit()
 
-                    print("\n[MT] M3.5/3.7/3.8/3.10 raw schema applied at startup")
+                        
+                        # M3.12 CRM (leads, pipeline, campaigns, activities)
+                        ensure_crm_schema(uow_session)
+                        uow_session.commit()
+
+                        # Phase 2 sales returns (مردودات المبيعات)
+                        ensure_sales_returns_schema(uow_session)
+                        uow_session.commit()
+
+                        # M4.01 وحدات المنتج المتعددة + القيود الدورية المجدولة
+                        ensure_product_units_recurring_schema(uow_session)
+                        uow_session.commit()
+
+                        # M5.00 الشيكات والأوراق التجارية
+                        ensure_cheques_schema(uow_session)
+                        uow_session.commit()
+
+                        # M5.01 توسعة الأصول الثابتة للإهلاك الآلي
+                        ensure_fixed_assets_extension(uow_session)
+                        uow_session.commit()
+
+                        # M5.02 الرواتب وسلف الموظفين
+                        ensure_payroll_advances_schema(uow_session)
+                        uow_session.commit()
+
+                        # M5.03 جدول الإعدادات — يجب أن يوجد قبل أول قراءة.
+                        # بلا هذا السطر يبقى /api/setup/status يفشل بـ
+                        # UndefinedTable إلى الأبد، فلا يُبلَغ db_ready أبداً.
+                        ensure_settings_schema(uow_session)
+                        uow_session.commit()
+                    print(
+                        "\n[MT] M3.5/3.7/3.8/3.10 + M5.00/5.01/5.02/5.03 raw schema "
+                        "applied at startup"
+                    )
                 except Exception as e:
                     logger.warning(f"[MT] Startup schema applied (best-effort): {e}")
 
@@ -1461,6 +1687,26 @@ class Bootstrap:
         """إدخال البيانات الافتراضية"""
         with self.uow() as uow:
             self._seed_data.seed_all(uow)
+
+    def seed_auth_structure(self) -> None:
+        """
+        زرع الصلاحيات والأدوار بلا شرط، وبلا إسقاط الإقلاع عند الفشل.
+
+        لا تكفي راية `seed_data` لهذه الخطوة: التثبيتات التي تجد PostgreSQL
+        جاهزاً مسبقاً لا تمرّ بمسار كتابة `SEED_DATA=true` في المشغّل، فتبقى
+        الراية `false` ويبقى جدول الأدوار فارغاً — فيصل المستخدم إلى شاشة
+        تجهيز يرفضها الخادم برسالة «غير جاهز» دائماً.
+
+        الفشل هنا لا يُسقط الإقلاع: قاعدة بيانات جديدة قد لا تكون جاهزة بعد،
+        والخادم يجب أن يستجيب لحالة `/api/setup/status` ليعطي المستخدم
+        تشخيصاً بدل تعطّل صامت.
+        """
+        try:
+            with self.uow() as uow:
+                self._seed_data.seed_auth_structure(uow)
+            logger.info("✅ Auth structure (permissions/roles) ensured")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Auth structure seeding skipped: %s", exc)
     
     # =========================================================================
     # دوال مساعدة
@@ -1550,6 +1796,10 @@ def init_bootstrap(
     global _bootstrap_instance
     
     logger.info("🚀 Initializing global Bootstrap...")
+    
+    # لا يصل رابط تالف أو نائب إلى create_engine: هنا آخر باب قبل SQLAlchemy.
+    # الرسالة تسمّي .env والسبب والحل بدل ArgumentError الخام.
+    database_url = validate_database_url(database_url)
     
     config = BootstrapConfig(
         database_url=database_url,

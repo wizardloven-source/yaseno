@@ -6,6 +6,7 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
 
 class PickingGridScreen extends StatefulWidget {
   final String pickingId;
@@ -75,12 +76,11 @@ class _PickingGridScreenState extends State<PickingGridScreen> {
   }
 
   void _showError(Object e) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+    AppToast.success(context, ErrorUtils.sanitize(e));
   }
 
   void _showMessage(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 
   Map<String, List<Map<String, dynamic>>> _grouped(
@@ -272,7 +272,7 @@ class _PickingGridScreenState extends State<PickingGridScreen> {
         title: const Text('شبكة الانتقاء'),
         centerTitle: true,
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
       body: _isLoading

@@ -10,6 +10,7 @@ import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
+import '../../../presentation/widgets/app_toast.dart';
 
 final Decimal _percentFactor = Decimal.parse('0.01');
 
@@ -117,8 +118,7 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -126,13 +126,11 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     if (_customerId == null || _customerId!.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('اختر العميل')));
+      AppToast.success(context, 'اختر العميل');
       return;
     }
     if (_lines.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('أضف سطراً واحداً على الأقل')));
+      AppToast.success(context, 'أضف سطراً واحداً على الأقل');
       return;
     }
     setState(() => _isSaving = true);
@@ -165,8 +163,7 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -205,14 +202,12 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
     try {
       await _api.sendQuotation(widget.quotationId!);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم إرسال عرض السعر')));
+        AppToast.success(context, 'تم إرسال عرض السعر');
         _loadQuotation();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -221,14 +216,12 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
     try {
       await _api.acceptQuotation(widget.quotationId!);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم قبول عرض السعر')));
+        AppToast.success(context, 'تم قبول عرض السعر');
         _loadQuotation();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -239,14 +232,12 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
     try {
       await _api.rejectQuotation(widget.quotationId!, reason);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم رفض عرض السعر')));
+        AppToast.success(context, 'تم رفض عرض السعر');
         _loadQuotation();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -255,8 +246,7 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
     try {
       final res = await _api.convertQuotation(widget.quotationId!);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('تم التحويل لأمر بيع')));
+        AppToast.success(context, 'تم التحويل لأمر بيع');
         final orderId = (res['data'] is Map)
             ? res['data']['order_id']
             : null;
@@ -268,8 +258,7 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -517,7 +506,7 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
                             ),
                             const SizedBox(height: 4),
                             Align(
-                              alignment: Alignment.centerLeft,
+                              alignment: AlignmentDirectional.centerStart,
                               child: Text(
                                 'الإجمالي: ${formatMoney(line.total)}',
                                 style: const TextStyle(
@@ -585,7 +574,7 @@ class _QuotationFormScreenState extends State<QuotationFormScreen> {
         color = AppColors.secondary;
     }
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(

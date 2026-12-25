@@ -112,7 +112,7 @@ class SetupL10n {
       // المزامنة السحابية
       'stepSync': 'المزامنة السحابية',
       'syncTitle': 'المزامنة مع Google Drive',
-      'syncSubtitle': 'نسخ احتياطية كاملة لقاعدة البيانات تُرفع إلى Google Drive (اختياري)',
+      'syncSubtitle': 'نسخ احتياطية كاملة لبياناتك تُرفع إلى Google Drive (اختياري)',
       'syncNeedCreds': '1️⃣ ارفع ملف credentials.json لتطبيق سطح مكتب من Google Cloud',
       'syncPickCreds': 'اختيار ملف credentials.json',
       'syncFileSelected': 'تم اختيار الملف: ',

@@ -75,15 +75,28 @@ class SalesQuotation(BaseEntity):
     كيان عرض السعر
     يمثل عرض سعر مقدم للعميل يمكن تحويله لأمر بيع
     """
+    # الحقول الأساسية المطلوبة (بدون قيم افتراضية)
     quotation_number: str
     customer_id: str
     customer_name: str
-    currency: str = "SAR"
+    company_id: str
+    branch_id: str
+    sales_person_id: str
+    sales_person_name: str
     
-    # التواريخ
+    # التواريخ المطلوبة
     issue_date: date
     expiry_date: date
+    
+    # الحقول الاختيارية
+    currency: str = "SAR"
     valid_until: Optional[datetime] = None
+    sent_date: Optional[datetime] = None
+    viewed_date: Optional[datetime] = None
+    accepted_date: Optional[datetime] = None
+    rejected_date: Optional[datetime] = None
+    converted_date: Optional[datetime] = None
+    created_at: Optional[datetime] = None
     
     # العناوين
     billing_address: Optional[Address] = None
@@ -100,20 +113,6 @@ class SalesQuotation(BaseEntity):
     status: QuotationStatus = QuotationStatus.DRAFT
     notes: Optional[str] = None
     internal_notes: Optional[str] = None
-    
-    # معلومات الإرسال
-    sent_date: Optional[datetime] = None
-    viewed_date: Optional[datetime] = None
-    accepted_date: Optional[datetime] = None
-    rejected_date: Optional[datetime] = None
-    converted_date: Optional[datetime] = None
-    
-    # بيانات النظام
-    created_by: Optional[str] = None
-    sales_person_id: Optional[str] = None
-    sales_person_name: Optional[str] = None
-    branch_id: Optional[str] = None
-    company_id: Optional[str] = None
     
     # حقول مخصصة
     custom_fields: Dict[str, Any] = field(default_factory=dict)
@@ -346,70 +345,69 @@ class OrderItem:
 @dataclass
 class SalesOrder(BaseEntity):
     """
-    كيان أمر البيع
-    يمثل طلب مؤكد من العميل يتم تنفيذه عبر مراحل متعددة
+    Entity for Sales Order
+    represents a confirmed customer order executed through multiple stages
     """
+    # Required fields (no default values)
     order_number: str
     customer_id: str
     customer_name: str
-    currency: str = "SAR"
+    company_id: str
+    branch_id: str
+    sales_person_id: str
+    sales_person_name: str
     
-    # مصدر الأمر
+    # Required dates
+    order_date: date
+    
+    # Optional fields with default values
+    currency: str = "SAR"
     source_type: Optional[str] = None  # quotation, web, pos, manual
     source_id: Optional[str] = None  # ID of the source document
     quotation_id: Optional[str] = None
-    
-    # التواريخ
-    order_date: date
     expected_delivery_date: Optional[date] = None
     actual_delivery_date: Optional[date] = None
     
-    # العناوين
+    # Addresses
     billing_address: Optional[Address] = None
     shipping_address: Optional[Address] = None
     
-    # العناصر والمجاميع
+    # Items and totals
     items: List[OrderItem] = field(default_factory=list)
     
-    # الخصومات والضرائب
+    # Discounts and taxes
     global_discount_percent: float = 0.0
     global_discount_amount: float = 0.0
     
-    # الشحن
+    # Shipping
     shipping_method: Optional[str] = None
     shipping_cost: float = 0.0
     shipping_tax_percent: float = 15.0
     tracking_number: Optional[str] = None
     carrier: Optional[str] = None
     
-    # الدفع
+    # Payment
     payment_status: str = "pending"  # pending, partial, paid, refunded
     payment_terms: Optional[str] = None
     due_date: Optional[date] = None
-    
-    # الحالة
-    status: OrderStatus = OrderStatus.DRAFT
-    priority: str = "normal"  # low, normal, high, urgent
-    
-    # الملاحظات
-    notes: Optional[str] = None
-    internal_notes: Optional[str] = None
-    
-    # الفوترة
     invoice_id: Optional[str] = None
     invoice_number: Optional[str] = None
     invoiced_date: Optional[datetime] = None
     invoiced_amount: float = 0.0
     
-    # بيانات النظام
+    # Status
+    status: OrderStatus = OrderStatus.DRAFT
+    priority: str = "normal"  # low, normal, high, urgent
+    
+    # Notes
+    notes: Optional[str] = None
+    internal_notes: Optional[str] = None
+    
+    # System data
     created_by: Optional[str] = None
-    sales_person_id: Optional[str] = None
-    sales_person_name: Optional[str] = None
-    branch_id: Optional[str] = None
-    company_id: Optional[str] = None
     warehouse_id: Optional[str] = None
     
-    # حقول مخصصة
+    # Custom fields
     custom_fields: Dict[str, Any] = field(default_factory=dict)
     
     def __post_init__(self):
@@ -417,182 +415,7 @@ class SalesOrder(BaseEntity):
             self.id = str(uuid4())
         if not self.created_at:
             self.created_at = datetime.now()
-    
-    @property
-    def subtotal(self) -> float:
-        return sum(item.subtotal for item in self.items)
-    
-    @property
-    def total_discount(self) -> float:
-        items_discount = sum(item.discount_amount for item in self.items)
-        return items_discount + self.global_discount_amount
-    
-    @property
-    def amount_after_discount(self) -> float:
-        return self.subtotal - self.total_discount
-    
-    @property
-    def total_tax(self) -> float:
-        items_tax = sum(item.tax_amount for item in self.items)
-        shipping_tax = self.shipping_cost * (self.shipping_tax_percent / 100)
-        return items_tax + shipping_tax
-    
-    @property
-    def grand_total(self) -> float:
-        return self.amount_after_discount + self.total_tax + self.shipping_cost
-    
-    @property
-    def paid_amount(self) -> float:
-        """المبلغ المدفوع"""
-        return self.invoiced_amount if self.payment_status == "paid" else 0.0
-    
-    @property
-    def outstanding_amount(self) -> float:
-        """المبلغ المستحق"""
-        return self.grand_total - self.paid_amount
-    
-    @property
-    def is_fully_delivered(self) -> bool:
-        """هل تم تسليم جميع العناصر؟"""
-        return all(item.is_fully_delivered for item in self.items)
-    
-    @property
-    def delivery_progress(self) -> float:
-        """نسبة التقدم في التسليم"""
-        if not self.items:
-            return 0.0
-        total_qty = sum(item.quantity for item in self.items)
-        delivered_qty = sum(item.delivered_quantity for item in self.items)
-        return (delivered_qty / total_qty * 100) if total_qty > 0 else 0.0
-    
-    def confirm(self):
-        """تأكيد أمر البيع"""
-        if self.status != OrderStatus.DRAFT:
-            raise ValueError("يمكن تأكيد فقط الأوامر في حالة المسودة")
-        self.status = OrderStatus.CONFIRMED
-        self.updated_at = datetime.now()
-    
-    def start_picking(self):
-        """بدء تحضير الطلبية"""
-        if self.status != OrderStatus.CONFIRMED:
-            raise ValueError("الأمر يجب أن يكون مؤكداً لبدء التحضير")
-        self.status = OrderStatus.PICKING
-        self.updated_at = datetime.now()
-    
-    def complete_picking(self):
-        """اكتمال التحضير"""
-        if self.status != OrderStatus.PICKING:
-            raise ValueError("الأمر ليس قيد التحضير")
-        self.status = OrderStatus.PACKING
-        self.updated_at = datetime.now()
-    
-    def complete_packing(self):
-        """اكتمال التغليف"""
-        if self.status != OrderStatus.PACKING:
-            raise ValueError("الأمر ليس قيد التغليف")
-        self.status = OrderStatus.READY_TO_SHIP
-        self.updated_at = datetime.now()
-    
-    def ship(self, tracking_number: str, carrier: Optional[str] = None):
-        """شحن الطلبية"""
-        if self.status != OrderStatus.READY_TO_SHIP:
-            raise ValueError("الأمر ليس جاهزاً للشحن")
-        self.status = OrderStatus.SHIPPED
-        self.tracking_number = tracking_number
-        self.carrier = carrier
-        self.updated_at = datetime.now()
-    
-    def mark_in_transit(self):
-        """تسجيل أن الطلبية أثناء النقل"""
-        if self.status != OrderStatus.SHIPPED:
-            raise ValueError("الأمر لم يتم شحنه بعد")
-        self.status = OrderStatus.IN_TRANSIT
-        self.updated_at = datetime.now()
-    
-    def mark_out_for_delivery(self):
-        """تسجيل أن الطلبية خارج للتسليم"""
-        if self.status not in [OrderStatus.IN_TRANSIT, OrderStatus.SHIPPED]:
-            raise ValueError("الأمر ليس أثناء النقل")
-        self.status = OrderStatus.OUT_FOR_DELIVERY
-        self.updated_at = datetime.now()
-    
-    def deliver(self, delivery_date: Optional[date] = None):
-        """تسليم الطلبية"""
-        self.status = OrderStatus.DELIVERED
-        self.actual_delivery_date = delivery_date or date.today()
-        self.updated_at = datetime.now()
-    
-    def cancel(self, reason: Optional[str] = None):
-        """إلغاء أمر البيع"""
-        if self.status in [OrderStatus.DELIVERED, OrderStatus.COMPLETED]:
-            raise ValueError("لا يمكن إلغاء أمر تم تسليمه")
-        self.status = OrderStatus.CANCELLED
-        if reason:
-            self.internal_notes = f"سبب الإلغاء: {reason}\n{self.internal_notes or ''}"
-        self.updated_at = datetime.now()
-    
-    def put_on_hold(self, reason: str):
-        """تعليق أمر البيع"""
-        if self.status in [OrderStatus.DELIVERED, OrderStatus.CANCELLED]:
-            raise ValueError("لا يمكن تعليق أمر تم تسليمه أو إلغاؤه")
-        self.status = OrderStatus.ON_HOLD
-        self.internal_notes = f"سبب التعليق: {reason}\n{self.internal_notes or ''}"
-        self.updated_at = datetime.now()
-    
-    def resume(self):
-        """استئناف أمر البيع المعلق"""
-        if self.status != OrderStatus.ON_HOLD:
-            raise ValueError("الأمر ليس معلقاً")
-        self.status = OrderStatus.CONFIRMED
-        self.updated_at = datetime.now()
-    
-    def create_invoice(self, invoice_id: str, invoice_number: str, amount: float):
-        """إنشاء فاتورة للأمر"""
-        self.invoice_id = invoice_id
-        self.invoice_number = invoice_number
-        self.invoiced_amount = amount
-        self.invoiced_date = datetime.now()
-        self.payment_status = "paid" if amount >= self.grand_total else "partial"
-        self.updated_at = datetime.now()
-    
-    def to_dict(self) -> dict:
-        return {
-            "id": self.id,
-            "order_number": self.order_number,
-            "customer_id": self.customer_id,
-            "customer_name": self.customer_name,
-            "currency": self.currency,
-            "source_type": self.source_type,
-            "source_id": self.source_id,
-            "quotation_id": self.quotation_id,
-            "order_date": self.order_date.isoformat() if self.order_date else None,
-            "expected_delivery_date": self.expected_delivery_date.isoformat() if self.expected_delivery_date else None,
-            "actual_delivery_date": self.actual_delivery_date.isoformat() if self.actual_delivery_date else None,
-            "status": self.status.value,
-            "priority": self.priority,
-            "items": [item.to_dict() for item in self.items],
-            "subtotal": self.subtotal,
-            "total_discount": self.total_discount,
-            "amount_after_discount": self.amount_after_discount,
-            "total_tax": self.total_tax,
-            "shipping_cost": self.shipping_cost,
-            "grand_total": self.grand_total,
-            "payment_status": self.payment_status,
-            "outstanding_amount": self.outstanding_amount,
-            "is_fully_delivered": self.is_fully_delivered,
-            "delivery_progress": self.delivery_progress,
-            "tracking_number": self.tracking_number,
-            "carrier": self.carrier,
-            "invoice_id": self.invoice_id,
-            "invoice_number": self.invoice_number,
-            "notes": self.notes,
-            "internal_notes": self.internal_notes,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
-        }
 
-
-@dataclass
 class DeliveryItem:
     """عنصر في إشعار التسليم"""
     product_id: str
@@ -623,53 +446,57 @@ class DeliveryItem:
 @dataclass
 class DeliveryNote(BaseEntity):
     """
-    كيان إشعار التسليم
-    يوثق عملية تسليم البضائع للعميل
+    Entity for Delivery Note
+    represents a delivery note for a sales order
     """
+    # Required fields (no default values)
     delivery_number: str
-    order_id: str
-    order_number: str
     customer_id: str
     customer_name: str
+    company_id: str
+    branch_id: str
+    sales_person_id: str
+    sales_person_name: str
     
-    # التواريخ
+    # Required dates
     delivery_date: date
-    scheduled_date: Optional[date] = None
-    actual_delivery_time: Optional[datetime] = None
+    order_date: date
     
-    # العنوان
-    delivery_address: Optional[Address] = None
+    # Optional fields with default values
+    currency: str = "SAR"
+    order_number: str
+    order_id: str
+    expected_delivery_date: Optional[date] = None
+    actual_delivery_date: Optional[date] = None
+    created_at: Optional[datetime] = None
     
-    # العناصر
+    # Addresses
+    billing_address: Optional[Address] = None
+    shipping_address: Optional[Address] = None
+    
+    # Items and totals
     items: List[DeliveryItem] = field(default_factory=list)
     
-    # معلومات الشحن
-    carrier: Optional[str] = None
-    vehicle_number: Optional[str] = None
-    driver_name: Optional[str] = None
-    driver_phone: Optional[str] = None
+    # Status
+    status: DeliveryStatus = DeliveryStatus.PENDING
     
-    # الحالة
-    status: DeliveryStatus = DeliveryStatus.DRAFT
-    
-    # التوقيع والاستلام
-    received_by: Optional[str] = None
-    received_by_title: Optional[str] = None
-    received_date: Optional[datetime] = None
-    signature_url: Optional[str] = None
-    
-    # الملاحظات
+    # Notes
     notes: Optional[str] = None
-    delivery_notes: Optional[str] = None
-    failure_reason: Optional[str] = None
+    internal_notes: Optional[str] = None
     
-    # بيانات النظام
-    warehouse_id: Optional[str] = None
-    branch_id: Optional[str] = None
-    company_id: Optional[str] = None
+    # System data
     created_by: Optional[str] = None
-    delivered_by: Optional[str] = None
+    warehouse_id: Optional[str] = None
     
+    # Custom fields
+    custom_fields: Dict[str, Any] = field(default_factory=dict)
+    
+    def __post_init__(self):
+        if not self.id:
+            self.id = str(uuid4())
+        if not self.created_at:
+            self.created_at = datetime.now()
+
     def __post_init__(self):
         if not self.id:
             self.id = str(uuid4())

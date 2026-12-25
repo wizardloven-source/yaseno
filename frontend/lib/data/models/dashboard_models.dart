@@ -1,5 +1,7 @@
 // frontend/lib/data/models/dashboard_models.dart
 /// نماذج بيانات لوحة التحكم
+library;
+
 import 'package:decimal/decimal.dart';
 import '../../utils/money_utils.dart';
 

@@ -6,6 +6,7 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
 
 class DeliveryListScreen extends StatefulWidget {
   const DeliveryListScreen({super.key});
@@ -111,15 +112,14 @@ class _DeliveryListScreenState extends State<DeliveryListScreen> {
               const PopupMenuItem(value: 'failed', child: Text('فشل التسليم')),
             ],
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadDeliveries),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _loadDeliveries),
         ],
       ),
       body: _buildBody(),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
           // إنشاء إشعار تسليم يتم من صفحة أمر البيع
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('أنشئ إشعار التسليم من صفحة أمر البيع')));
+          AppToast.info(context, 'أنشئ إشعار التسليم من صفحة أمر البيع');
         },
         backgroundColor: AppColors.success,
         foregroundColor: AppColors.textOnPrimary,

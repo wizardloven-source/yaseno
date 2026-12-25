@@ -2,12 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:decimal/decimal.dart';
 import '../../../services/api_service.dart';
+import '../../../services/excel_export_service.dart';
+import '../../../services/pdf_statement_service.dart';
+import '../../../services/print_dispatch.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/party_summary_card.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
+import '../../../presentation/widgets/app_table.dart';
+import '../../widgets/whatsapp_statement_dialog.dart';
 
 class CustomerStatementScreen extends StatefulWidget {
   final String customerId;
@@ -33,7 +40,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
   Decimal _totalDebit = Decimal.zero;
   Decimal _totalCredit = Decimal.zero;
   Decimal _finalBalance = Decimal.zero;
-  String _currencySymbol = 'د.ع';
+  String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
 
   @override
   void initState() {
@@ -47,7 +54,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
       final res = await _api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? 'د.ع');
+        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
       }
     } catch (_) {}
   }
@@ -134,12 +141,165 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
     }
   }
 
+  // ===========================================================================
+  // تصدير Excel
+  // ===========================================================================
+
+  bool _isExporting = false;
+
+  Future<void> _exportExcel() async {
+    if (_items.isEmpty) {
+      AppToast.warning(context, 'لا توجد بيانات للتصدير في هذه الفترة');
+      return;
+    }
+
+    setState(() => _isExporting = true);
+    try {
+      final rows = _items.map<List<dynamic>>((item) {
+        final date = item['date'];
+        String dateText = '';
+        if (date != null) {
+          final parsed = DateTime.tryParse(date.toString());
+          dateText = parsed == null
+              ? date.toString()
+              : DateFormat('yyyy-MM-dd').format(parsed);
+        }
+        return [
+          dateText,
+          '${item['description'] ?? ''}',
+          '${item['reference'] ?? item['document_number'] ?? ''}',
+          (parseMoney(item['debit']) ?? Decimal.zero).toDouble(),
+          (parseMoney(item['credit']) ?? Decimal.zero).toDouble(),
+          (parseMoney(item['balance']) ?? Decimal.zero).toDouble(),
+        ];
+      }).toList();
+
+      final path = await ExcelExportService.instance.exportStatement(
+        type: ExcelReportType.customerStatement,
+        entityName: widget.customerName,
+        headers: const ['التاريخ', 'البيان', 'المستند', 'مدين', 'دائن', 'الرصيد'],
+        rows: rows,
+        moneyColumns: const {3, 4, 5},
+        period:
+            'من ${DateFormat('yyyy-MM-dd').format(_fromDate)} إلى ${DateFormat('yyyy-MM-dd').format(_toDate)}',
+        openingBalance: null,
+        closingBalance: _finalBalance.toDouble(),
+      );
+
+      if (!mounted) return;
+      AppToast.success(context, 'تم تصدير كشف الحساب', details: path);
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, 'تعذّر تصدير كشف الحساب',
+          details: ErrorUtils.sanitize(e));
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
+  /// يفتح نافذة كشف الحساب عبر واتساب بنفس فترة الشاشة الحالية.
+  Future<void> _openWhatsAppStatement() async {
+    await showWhatsAppStatementDialog(
+      context,
+      customerId: widget.customerId,
+      customerName: widget.customerName,
+      fromDate: DateFormat('yyyy-MM-dd').format(_fromDate),
+      toDate: DateFormat('yyyy-MM-dd').format(_toDate),
+    );
+  }
+
+  // ===========================================================================
+  // طباعة PDF
+  // ===========================================================================
+
+  bool _isPrintingPdf = false;
+
+  /// يبني كشف الحساب ويطبعه عبر حوار النظام.
+  ///
+  /// الهوية والإعدادات تُجلب من الخادم وقت الطباعة (لا تُخزَّن) كي تلتقط
+  /// أي تغيير في الشعار أو المقاس دون إعادة تشغيل التطبيق.
+  Future<void> _printPdf() async {
+    if (_isPrintingPdf) return;
+    if (_items.isEmpty) {
+      AppToast.warning(context, 'لا توجد بيانات للطباعة في هذه الفترة');
+      return;
+    }
+    setState(() => _isPrintingPdf = true);
+    try {
+      Map<String, dynamic> settings = const <String, dynamic>{};
+      try {
+        settings = await _api.getSettings();
+      } catch (_) {
+        // تعذّر جلب الإعدادات لا يمنع الطباعة بالمقاس الافتراضي.
+      }
+      final bytes = await PdfStatementService.instance.generateStatementBytes(
+        partyName: widget.customerName,
+        items: _items,
+        fromDate: _fromDate,
+        toDate: _toDate,
+        companyInfo: settings,
+        settings: settings,
+        isCustomer: true,
+        currency: _currencySymbol,
+      );
+      if (!mounted) return;
+      await PrintDispatch.send(
+        bytes: bytes,
+        documentName: 'customer-statement-'
+            '${DateFormat('yyyyMMdd').format(_fromDate)}-'
+            '${DateFormat('yyyyMMdd').format(_toDate)}',
+        preferredPrinter: PrintDispatch.preferredFrom(settings),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, 'تعذّرت طباعة كشف الحساب',
+          details: ErrorUtils.sanitize(e));
+    } finally {
+      if (mounted) setState(() => _isPrintingPdf = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text('كشف حساب: ${widget.customerName}'),
         centerTitle: true,
+        actions: [
+          Tooltip(
+            message: 'طباعة PDF',
+            child: IconButton(
+              icon: _isPrintingPdf
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.picture_as_pdf_outlined),
+              onPressed: _isPrintingPdf ? null : _printPdf,
+            ),
+          ),
+          Tooltip(
+            message: 'كشف حساب عبر واتساب',
+            child: IconButton(
+              icon: const Icon(Icons.chat_outlined),
+              onPressed: _openWhatsAppStatement,
+            ),
+          ),
+          Tooltip(
+            message: 'تصدير إلى Excel',
+            child: IconButton(
+              icon: _isExporting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.file_download_outlined),
+              onPressed: _isExporting ? null : _exportExcel,
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -169,6 +329,17 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
               ],
             ),
           ),
+          PartySummaryCard(
+            kind: PartyKind.customer,
+            partyId: widget.customerId,
+            partyName: widget.customerName,
+            currency: _currencySymbol,
+            totalDebit: _totalDebit,
+            totalCredit: _totalCredit,
+            currentBalance: _finalBalance,
+            movementCount: _items.length,
+          ),
+          const SizedBox(height: AppDimens.s2),
           Expanded(child: _buildBody()),
         ],
       ),
@@ -200,7 +371,8 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
       children: [
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: DataTable(
+          child: AppTableSurface(
+child: DataTable(
             columnSpacing: 16,
             columns: const [
               DataColumn(label: Text('التاريخ')),
@@ -231,7 +403,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: color.withOpacity(0.12),
+                              color: color.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(AppDimens.radiusCard),
                             ),
                             child: Text(
@@ -281,6 +453,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
               ]);
             }).toList(),
           ),
+),
         ),
         Container(
           padding: const EdgeInsets.all(AppDimens.s3),
@@ -288,44 +461,78 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              Column(
-                children: [
-                  const Text('إجمالي المدين', style: AppTextStyles.statLabel),
-                  Text(
-                    formatMoneyCurrency(_totalDebit, currency: _currencySymbol),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.success,
+              Expanded(
+                child: Column(
+                  children: [
+                    const Text('إجمالي المدين',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.statLabel),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        formatMoneyCurrency(_totalDebit,
+                            currency: _currencySymbol),
+                        maxLines: 1,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.success,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              Column(
-                children: [
-                  const Text('إجمالي الدائن', style: AppTextStyles.statLabel),
-                  Text(
-                    formatMoneyCurrency(_totalCredit, currency: _currencySymbol),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.danger,
+              const SizedBox(width: AppDimens.s2),
+              Expanded(
+                child: Column(
+                  children: [
+                    const Text('إجمالي الدائن',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.statLabel),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        formatMoneyCurrency(_totalCredit,
+                            currency: _currencySymbol),
+                        maxLines: 1,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.danger,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              Column(
-                children: [
-                  const Text('الرصيد النهائي', style: AppTextStyles.statLabel),
-                  Text(
-                    formatMoneyCurrency(_finalBalance, currency: _currencySymbol),
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: _finalBalance >= Decimal.zero ? AppColors.success : AppColors.danger,
+              const SizedBox(width: AppDimens.s2),
+              Expanded(
+                child: Column(
+                  children: [
+                    const Text('الرصيد النهائي',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.statLabel),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        formatMoneyCurrency(_finalBalance,
+                            currency: _currencySymbol),
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: _finalBalance >= Decimal.zero
+                              ? AppColors.success
+                              : AppColors.danger,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),

@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'sidebar_widget.dart';
-import '../../theme/app_dimensions.dart';
-import '../../theme/app_colors.dart';
+
 import '../../services/api_service.dart';
+import '../../services/module_visibility.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_dimensions.dart';
+import '../../theme/app_text_styles.dart';
+import 'app_breadcrumbs.dart';
+import 'app_widgets.dart';
+import 'command_palette.dart';
 import 'customer_balance_widget.dart';
+import 'sidebar_widget.dart';
 
 class MainShell extends StatefulWidget {
   final Widget child;
@@ -23,6 +30,7 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     _loadUiSettings();
+    ModuleVisibility.instance.load();
   }
 
   Future<void> _loadUiSettings() async {
@@ -32,8 +40,10 @@ class _MainShellState extends State<MainShell> {
       final ui = (data is Map ? data['ui'] : null) as Map?;
       if (ui != null && mounted) {
         setState(() {
-          _quickAddEnabled = ui['quick_add_enabled'] ?? ui['quickAddEnabled'] ?? true;
-          _customerBalanceEnabled = ui['customer_balance_enabled'] ?? ui['customerBalanceEnabled'] ?? true;
+          _quickAddEnabled =
+              ui['quick_add_enabled'] ?? ui['quickAddEnabled'] ?? true;
+          _customerBalanceEnabled =
+              ui['customer_balance_enabled'] ?? ui['customerBalanceEnabled'] ?? true;
         });
       }
     } catch (_) {}
@@ -54,62 +64,111 @@ class _MainShellState extends State<MainShell> {
     return 3;
   }
 
+  /// اختصارات لوحة المفاتيح العامة:
+  ///   Ctrl+K / Ctrl+P → لوحة الأوامر
+  ///   Alt+← → رجوع
+  ///   F2 → إجراءات سريعة
+  KeyEventResult _handleShortcuts(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final ctrl = HardwareKeyboard.instance.isControlPressed;
+    final alt = HardwareKeyboard.instance.isAltPressed;
+    final key = event.logicalKey;
+
+    if (ctrl && (key == LogicalKeyboardKey.keyK || key == LogicalKeyboardKey.keyP)) {
+      showCommandPalette(context);
+      return KeyEventResult.handled;
+    }
+    if (alt && key == LogicalKeyboardKey.arrowLeft) {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/');
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.f2 && _quickAddEnabled) {
+      _showQuickActions(context);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentRoute = GoRouterState.of(context).matchedLocation;
     final isSmallScreen = MediaQuery.of(context).size.width < _mobileBreakpoint;
+    // قالب النشاط قد يُخفي وحدة: نعرض شرحاً عربياً بدل شاشة معطّلة.
+    final hidden = ModuleVisibility.instance.isHidden(currentRoute);
+    final content = hidden
+        ? _ModuleHiddenNotice(route: currentRoute)
+        : widget.child;
 
     if (isSmallScreen) {
-      return Scaffold(
-        appBar: _buildNavbar(context, leading: Builder(
-          builder: (ctx) => IconButton(
-            icon: const Icon(Icons.menu),
-            onPressed: () => Scaffold.of(ctx).openDrawer(),
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+              showCommandPalette(context),
+        },
+        child: Scaffold(
+          appBar: _buildNavbar(
+            context,
+            leading: Builder(
+              builder: (ctx) => IconButton(
+                icon: const Icon(Icons.menu),
+                onPressed: () => Scaffold.of(ctx).openDrawer(),
+                tooltip: 'القائمة',
+              ),
+            ),
           ),
-        )),
-        drawer: Drawer(
-          child: SidebarWidget(currentRoute: currentRoute),
+          drawer: Drawer(child: SidebarWidget(currentRoute: currentRoute)),
+          body: content,
+          floatingActionButton:
+              _quickAddEnabled ? _buildFloatingActions(context) : null,
+          floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+          bottomNavigationBar: _buildBottomNavigation(context, currentRoute),
         ),
-        body: widget.child,
-        floatingActionButton: _quickAddEnabled ? _buildFloatingActions(context) : null,
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-        bottomNavigationBar: _buildBottomNavigation(context, currentRoute),
       );
     }
 
-    return Scaffold(
-      body: Row(
-        children: [
-          SidebarWidget(currentRoute: currentRoute),
-          const VerticalDivider(width: 1),
-          Expanded(
-            child: Column(
-              children: [
-                _buildNavbar(context),
-                Expanded(child: widget.child),
-              ],
+    return Focus(
+      autofocus: true,
+      onKeyEvent: _handleShortcuts,
+      child: Scaffold(
+        body: Row(
+          children: [
+            SidebarWidget(currentRoute: currentRoute),
+            VerticalDivider(width: 1, color: AppColors.borderFor(context)),
+            Expanded(
+              child: Column(
+                children: [
+                  _buildNavbar(context),
+                  // شريط المسار (Breadcrumbs + رجوع + Ctrl+K)
+                  AppBreadcrumbs(location: currentRoute),
+                  Expanded(child: content),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+        floatingActionButton:
+            _quickAddEnabled ? _buildFloatingActions(context) : null,
+        floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       ),
-      floatingActionButton: _quickAddEnabled ? _buildFloatingActions(context) : null,
-      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
     );
   }
 
   Widget _buildFloatingActions(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      width: 64,
-      height: 64,
-      child: FloatingActionButton.large(
-        onPressed: () => _showQuickActions(context),
-        backgroundColor: scheme.primary,
-        foregroundColor: scheme.onPrimary,
-        elevation: 6,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: const Icon(Icons.add, size: 36),
-      ),
+    // حجم مصغّر ومتناسق (48×48) كي لا يحجب الجداول أو أزرار الصفوف السفلية.
+    return FloatingActionButton(
+      onPressed: () => _showQuickActions(context),
+      backgroundColor: scheme.primary,
+      foregroundColor: scheme.onPrimary,
+      elevation: 4,
+      mini: false,
+      tooltip: 'إضافة سريعة',
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: const Icon(Icons.add, size: 22),
     );
   }
 
@@ -129,15 +188,20 @@ class _MainShellState extends State<MainShell> {
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  child: Text('إجراءات سريعة', style: Theme.of(ctx).textTheme.titleMedium),
+                  child: Text('إجراءات سريعة',
+                      style: Theme.of(ctx).textTheme.titleMedium),
                 ),
                 const Divider(height: 8),
-                _quickAction(ctx, Icons.receipt_long, 'فاتورة مبيعات', '/invoices/create'),
-                _quickAction(ctx, Icons.shopping_cart, 'فاتورة مشتريات', '/purchase-orders/create'),
+                _quickAction(ctx, Icons.receipt_long, 'فاتورة مبيعات',
+                    '/invoices/create'),
+                _quickAction(ctx, Icons.shopping_cart, 'فاتورة مشتريات',
+                    '/purchase-orders/create'),
                 _quickAction(ctx, Icons.payments, 'دفعة', '/payments/create'),
                 const Divider(height: 8),
-                _quickAction(ctx, Icons.swap_horiz, 'تحويل بين الصناديق', '/funds/transfer'),
-                _quickAction(ctx, Icons.menu_book, 'قيد يومي', '/journal-entries/create'),
+                _quickAction(ctx, Icons.swap_horiz, 'تحويل بين الصناديق',
+                    '/funds/transfer'),
+                _quickAction(
+                    ctx, Icons.menu_book, 'قيد يومي', '/journal-entries/create'),
               ],
             ),
           ),
@@ -147,10 +211,10 @@ class _MainShellState extends State<MainShell> {
       // قائمة احترافية منحنية بجانب زر + مباشرة (Desktop)
       showGeneralDialog<String>(
         context: context,
-        barrierColor: Colors.black12,
+        barrierColor: const Color(0x33000000),
         barrierDismissible: true,
         barrierLabel: 'إجراءات سريعة',
-        transitionDuration: const Duration(milliseconds: 220),
+        transitionDuration: const Duration(milliseconds: 200),
         pageBuilder: (ctx, a1, a2) => Align(
           alignment: Alignment.bottomRight,
           child: Padding(
@@ -160,47 +224,64 @@ class _MainShellState extends State<MainShell> {
               child: Container(
                 width: 300,
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surface,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.outlineVariant, width: 1),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x1A000000), blurRadius: 20, offset: Offset(0, 8)),
-                    BoxShadow(color: Color(0x0F000000), blurRadius: 6, offset: Offset(0, 2)),
-                  ],
+                  color: AppColors.surfaceFor(context),
+                  borderRadius: BorderRadius.circular(AppDimens.radiusCard + 4),
+                  border: Border.all(color: AppColors.borderFor(context)),
+                  boxShadow: AppDimens.floatingShadow,
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      padding: const EdgeInsets.fromLTRB(16, 14, 10, 8),
                       child: Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(color: AppColors.primaryContainer, borderRadius: BorderRadius.circular(10)),
-                            child: const Icon(Icons.bolt, color: AppColors.primary, size: 18),
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              color: AppColors.isDark(context)
+                                  ? AppColors.darkPrimaryContainer
+                                  : AppColors.primaryContainer,
+                              borderRadius: BorderRadius.circular(
+                                  AppDimens.radiusSmall),
+                            ),
+                            child: Icon(Icons.bolt,
+                                color: AppColors.primaryTextFor(context), size: 17),
                           ),
                           const SizedBox(width: 10),
-                          Text('إجراءات سريعة', style: Theme.of(context).textTheme.titleSmall?.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700, fontSize: 14)),
+                          Text('إجراءات سريعة',
+                              style: AppTextStyles.titleSmallFor(context)
+                                  .copyWith(
+                                color: AppColors.primaryTextFor(context),
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              )),
                           const Spacer(),
                           IconButton(
                             icon: const Icon(Icons.close, size: 18),
                             onPressed: () => Navigator.pop(ctx),
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
+                            tooltip: 'إغلاق',
                           ),
                         ],
                       ),
                     ),
-                    const Divider(height: 1),
+                    Divider(height: 1, color: AppColors.borderFor(context)),
                     const SizedBox(height: 6),
-                    _desktopAction(ctx, Icons.receipt_long, 'فاتورة مبيعات', 'إنشاء فاتورة بيع جديدة', '/invoices/create'),
-                    _desktopAction(ctx, Icons.shopping_cart, 'فاتورة مشتريات', 'إنشاء فاتورة شراء', '/purchase-orders/create'),
-                    _desktopAction(ctx, Icons.payments, 'دفعة', 'تسجيل دفعة نقدية/بنكية', '/payments/create'),
-                    const Divider(height: 1),
-                    _desktopAction(ctx, Icons.swap_horiz, 'تحويل بين الصناديق', null, '/funds/transfer'),
-                    _desktopAction(ctx, Icons.menu_book, 'قيد يومي', null, '/journal-entries/create'),
+                    _desktopAction(ctx, Icons.receipt_long, 'فاتورة مبيعات',
+                        'إنشاء فاتورة بيع جديدة', '/invoices/create'),
+                    _desktopAction(ctx, Icons.shopping_cart, 'فاتورة مشتريات',
+                        'إنشاء فاتورة شراء', '/purchase-orders/create'),
+                    _desktopAction(ctx, Icons.payments, 'دفعة',
+                        'تسجيل دفعة نقدية/بنكية', '/payments/create'),
+                    Divider(height: 1, color: AppColors.borderFor(context)),
+                    _desktopAction(ctx, Icons.swap_horiz, 'تحويل بين الصناديق',
+                        null, '/funds/transfer'),
+                    _desktopAction(
+                        ctx, Icons.menu_book, 'قيد يومي', null, '/journal-entries/create'),
                     const SizedBox(height: 8),
                   ],
                 ),
@@ -211,7 +292,7 @@ class _MainShellState extends State<MainShell> {
         transitionBuilder: (ctx, anim, secAnim, child) {
           final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
           return ScaleTransition(
-            scale: Tween<double>(begin: 0.85, end: 1).animate(curved),
+            scale: Tween<double>(begin: 0.88, end: 1).animate(curved),
             alignment: Alignment.bottomRight,
             child: FadeTransition(opacity: anim, child: child),
           );
@@ -222,44 +303,65 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
-  Widget _desktopAction(BuildContext ctx, IconData icon, String label, String? subtitle, String route) {
+  Widget _desktopAction(
+      BuildContext ctx, IconData icon, String label, String? subtitle, String route) {
+    final accent = AppColors.primaryFor(ctx);
     return InkWell(
       onTap: () => Navigator.pop(ctx, route),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppDimens.radiusSmall),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: AppColors.primaryContainer, borderRadius: BorderRadius.circular(10)),
-              child: Icon(icon, size: 20, color: AppColors.primary),
+              decoration: BoxDecoration(
+                color: AppColors.isDark(ctx)
+                    ? AppColors.darkPrimaryContainer
+                    : AppColors.primaryContainer,
+                borderRadius: BorderRadius.circular(AppDimens.radiusSmall),
+              ),
+              child: Icon(icon, size: 19, color: accent),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
-                  if (subtitle != null) Text(subtitle, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  Text(label,
+                      style: AppTextStyles.bodyMediumFor(ctx)
+                          .copyWith(fontWeight: FontWeight.w600)),
+                  if (subtitle != null)
+                    Text(subtitle,
+                        style: AppTextStyles.labelSmall
+                            .copyWith(color: AppColors.textMutedFor(ctx))),
                 ],
               ),
             ),
-            const Icon(Icons.chevron_left, size: 18, color: AppColors.textHint),
+            Icon(Icons.chevron_left,
+                size: 18, color: AppColors.textMutedFor(ctx)),
           ],
         ),
       ),
     );
   }
 
-  Widget _quickAction(BuildContext context, IconData icon, String label, String route) {
+  Widget _quickAction(
+      BuildContext context, IconData icon, String label, String route) {
     return ListTile(
       leading: Container(
         padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(color: AppColors.primaryContainer, borderRadius: BorderRadius.circular(10)),
-        child: Icon(icon, color: Theme.of(context).colorScheme.primary, size: 20),
+        decoration: BoxDecoration(
+          color: AppColors.isDark(context)
+              ? AppColors.darkPrimaryContainer
+              : AppColors.primaryContainer,
+          borderRadius: BorderRadius.circular(AppDimens.radiusSmall),
+        ),
+        child: Icon(icon, color: AppColors.primaryTextFor(context), size: 20),
       ),
       title: Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
+      trailing: Icon(Icons.chevron_left,
+          size: 18, color: AppColors.textMutedFor(context)),
       onTap: () {
         Navigator.pop(context);
         context.go(route);
@@ -273,7 +375,7 @@ class _MainShellState extends State<MainShell> {
 
     return NavigationBar(
       height: 68,
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: AppColors.surfaceFor(context),
       indicatorColor: scheme.primary.withValues(alpha: 0.15),
       selectedIndex: active,
       onDestinationSelected: (index) {
@@ -318,33 +420,65 @@ class _MainShellState extends State<MainShell> {
   }
 
   PreferredSizeWidget _buildNavbar(BuildContext context, {Widget? leading}) {
-    final scheme = Theme.of(context).colorScheme;
     return AppBar(
       toolbarHeight: AppDimens.navbarHeight,
       leading: leading,
       titleSpacing: 16,
-      title: SizedBox(
-        height: AppDimens.inputHeight,
-        child: TextField(
-          decoration: InputDecoration(
-            hintText: 'بحث...',
-            prefixIcon: const Icon(Icons.search, size: 20),
-            isDense: true,
-            filled: true,
-            fillColor: scheme.surface,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(6),
-              borderSide: BorderSide(color: scheme.outlineVariant),
+      title: Row(
+        children: [
+          // حقل بحث يفتح لوحة الأوامر — أسرع وأدق من البحث الموضعي
+          SizedBox(
+            width: 340,
+            height: AppDimens.inputHeight,
+            child: InkWell(
+              onTap: () => showCommandPalette(context),
+              borderRadius: BorderRadius.circular(AppDimens.radiusInput),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: AppColors.isDark(context)
+                      ? AppColors.darkSurfaceSunken
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(AppDimens.radiusInput),
+                  border: Border.all(color: AppColors.borderFor(context)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.search,
+                        size: 19, color: AppColors.textMutedFor(context)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'ابحث في النظام... (Ctrl+K)',
+                        style: AppTextStyles.bodySmallFor(context)
+                            .copyWith(color: AppColors.textMutedFor(context)),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(6),
-              borderSide: BorderSide(color: scheme.primary),
+          ),
+        ],
+      ),
+      actions: [
+        // اختصار المساعد الذكي — متاح من أي شاشة
+        Tooltip(
+          message: 'المساعد الذكي',
+          child: TextButton.icon(
+            onPressed: () => context.go('/ai-assistant'),
+            icon: const Icon(Icons.auto_awesome, size: 18),
+            label: const Text('المساعد الذكي'),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.totalAccentFor(context),
+              textStyle: AppTextStyles.bodySmallFor(context).copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
             ),
           ),
         ),
-      ),
-      actions: [
         if (_customerBalanceEnabled)
           IconButton(
             icon: const Icon(Icons.account_balance_wallet_outlined),
@@ -356,18 +490,81 @@ class _MainShellState extends State<MainShell> {
           onPressed: () => context.go('/notifications'),
           tooltip: 'الإشعارات',
         ),
-        CircleAvatar(
-          radius: 16,
-          backgroundColor: scheme.primary,
-          child: IconButton(
-            icon: Icon(Icons.person, size: 20, color: scheme.onPrimary),
-            onPressed: () => context.go('/profile'),
-            padding: EdgeInsets.zero,
-            tooltip: 'الملف الشخصي',
+        const SizedBox(width: 4),
+        Tooltip(
+          message: 'الملف الشخصي',
+          child: InkWell(
+            onTap: () => context.go('/profile'),
+            borderRadius: BorderRadius.circular(20),
+            child: CircleAvatar(
+              radius: 16,
+              backgroundColor: AppColors.primaryFor(context),
+              child: const Icon(Icons.person, size: 19, color: Colors.white),
+            ),
           ),
         ),
         const SizedBox(width: 16),
       ],
+    );
+  }
+}
+
+/// لافتة تظهر حين يُخفي قالب النشاط وحدةً ما (بدل شاشة معطّلة أو رابط ميّت).
+class _ModuleHiddenNotice extends StatelessWidget {
+  final String route;
+
+  const _ModuleHiddenNotice({required this.route});
+
+  @override
+  Widget build(BuildContext context) {
+    final preset = ModuleVisibility.instance.activePreset;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(AppDimens.s5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.layers_clear_outlined,
+                size: 44,
+                color: AppColors.textMutedFor(context),
+              ),
+              const SizedBox(height: AppDimens.s3),
+              Text(
+                'هذه الشاشة غير مُفعّلة في قالب نشاطك',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.titleSmallFor(context).copyWith(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textFor(context),
+                ),
+              ),
+              const SizedBox(height: AppDimens.s2),
+              Text(
+                preset.isEmpty
+                    ? 'يمكنك إعادة تفعيل الوحدة من الإعدادات ← قالب النشاط، '
+                        'ثم «حفظ كافة الإعدادات».'
+                    : 'القالب الحالي لا يحتاج هذه الوحدة. لإعادتها افتح '
+                        'الإعدادات ← قالب النشاط، ثم اضغط «حفظ كافة الإعدادات».',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.7,
+                  color: AppColors.textMutedFor(context),
+                ),
+              ),
+              const SizedBox(height: AppDimens.s4),
+              AppButton(
+                label: 'فتح الإعدادات',
+                icon: Icons.settings_outlined,
+                onPressed: () => context.go('/settings'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

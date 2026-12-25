@@ -9,7 +9,7 @@ Tax Entities - كيانات الضرائب
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional, List, Dict, Any, Set
 from uuid import UUID, uuid4
 
@@ -315,10 +315,18 @@ class TaxRule:
 
         # الضريبة المركبة
         if self.is_compound:
-            return self.rate.apply_to(amount)
+            return (self.rate.apply_to(amount)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
-        # الضريبة العادية
-        return self.rate.apply_to(amount)
+        # الضريبة الشاملة (Inclusive)
+        is_inclusive = (self.calculation_type == TaxCalculationType.INCLUSIVE) or (context and context.is_tax_inclusive)
+        if is_inclusive:
+            rate_val = self.rate.rate
+            tax = amount * (rate_val / (Decimal('100') + rate_val))
+            return tax.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+        # الضريبة العادية غير الشاملة (Exclusive)
+        tax = self.rate.apply_to(amount)
+        return tax.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
     def calculate_tax_with_context(self, amount: Decimal, context: TaxContext) -> TaxCalculationResult:
         """
@@ -332,11 +340,18 @@ class TaxRule:
             TaxCalculationResult: نتيجة الحساب
         """
         tax_amount = self.calculate_tax(amount, context)
+        is_inclusive = (self.calculation_type == TaxCalculationType.INCLUSIVE) or (context and context.is_tax_inclusive)
+        if is_inclusive:
+            taxable_amount = amount - tax_amount
+            total_amount = amount
+        else:
+            taxable_amount = amount
+            total_amount = amount + tax_amount
 
         return TaxCalculationResult(
-            taxable_amount=amount,
+            taxable_amount=taxable_amount,
             tax_amount=tax_amount,
-            total_amount=amount + tax_amount,
+            total_amount=total_amount,
             breakdown={str(self.code): tax_amount},
             applied_rules=[self],
             calculation_type=self.calculation_type
@@ -735,6 +750,11 @@ class TaxExemption:
         description: Optional[str] = None,
         customer_ids: Optional[List[str]] = None,
         customer_groups: Optional[List[str]] = None,
+        product_codes: Optional[List[str]] = None,
+        product_categories: Optional[List[str]] = None,
+        countries: Optional[List[str]] = None,
+        threshold_amount: Optional[Decimal] = None,
+        threshold_currency: str = "USD",
         valid_from: Optional[date] = None,
         valid_to: Optional[date] = None,
         created_by: str = "system"
@@ -746,6 +766,11 @@ class TaxExemption:
             description=description,
             customer_ids=customer_ids or [],
             customer_groups=customer_groups or [],
+            product_codes=product_codes or [],
+            product_categories=product_categories or [],
+            countries=countries or [],
+            threshold_amount=threshold_amount,
+            threshold_currency=threshold_currency,
             valid_from=valid_from or date.today(),
             valid_to=valid_to,
             created_by=created_by,
@@ -764,6 +789,8 @@ class TaxExemption:
 
     def applies_to_customer(self, customer_id: str, customer_group: str) -> bool:
         """التحقق مما إذا كان الإعفاء ينطبق على عميل"""
+        if not self.customer_ids and not self.customer_groups:
+            return True
         if customer_id and customer_id in self.customer_ids:
             return True
         if customer_group and customer_group in self.customer_groups:
@@ -772,6 +799,8 @@ class TaxExemption:
 
     def applies_to_product(self, product_code: str, product_category: str) -> bool:
         """التحقق مما إذا كان الإعفاء ينطبق على منتج"""
+        if not self.product_codes and not self.product_categories:
+            return True
         if product_code and product_code in self.product_codes:
             return True
         if product_category and product_category in self.product_categories:

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Query, Depends, status, HTTPException
 from typing import Optional
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from api_routers.shared import (
@@ -8,6 +8,7 @@ from api_routers.shared import (
     CreateCustomerRequest, CreateBranchRequest,
     get_current_user, filter_fields,
 )
+from api_routers.shared.deletion_guard import check_deletion_guard
 from core.application.security.authorization import get_current_user_context
 from api_routers.shared.auth_deps import require_permission
 
@@ -284,9 +285,15 @@ async def delete_customer(customer_id: str, current_user: dict = Depends(get_cur
             customer = repo.get_by_id(customer_id)
             if not customer:
                 return ApiResponse(success=False, message="العميل غير موجود")
+
+            # حماية من الحذف العشوائي: فحص وجود سجلات مرتبطة
+            check_deletion_guard(uow, "customer", customer_id)
+
             repo.delete(customer_id)
             uow.commit()
             return ApiResponse(success=True, message="تم حذف العميل بنجاح")
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error deleting customer: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -372,9 +379,16 @@ async def customer_statement(
                                   "debit": 0.0, "credit": float(pay["amount"]), "reference": pay["code"]})
 
             items.sort(key=lambda x: x["date"])
+            # ⚠️ أعمدة التواريخ في القاعدة `timestamptz` (DateTime(timezone=True))
+            # بينما `from_date` من نوع date. مقارنة datetime.date بـdatetime.datetime
+            # ترفع TypeError فينفجر الكشف كلّه إلى success=False عند تمرير فترة.
+            # نُسقِط الطرفين إلى date للمقارنة.
+            def _day(value):
+                return value.date() if isinstance(value, datetime) else value
+
             opening = sum((Decimal(str(i["debit"])) - Decimal(str(i["credit"]))) for i in items
-                          if from_date and i["date"] < from_date)
-            filtered = [i for i in items if not from_date or i["date"] >= from_date]
+                          if from_date and _day(i["date"]) < from_date)
+            filtered = [i for i in items if not from_date or _day(i["date"]) >= from_date]
 
             result_items = []
             if from_date and opening != 0:

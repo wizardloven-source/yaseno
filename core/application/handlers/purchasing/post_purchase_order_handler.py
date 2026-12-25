@@ -182,7 +182,7 @@ class PostPurchaseOrderHandler(BaseHandler[PostPurchaseOrderCommand, dict]):
             if not order:
                 return {
                     "success": False,
-                    "message": f"Purchase order {command.order_id} not found",
+                    "message": "لم يتم العثور على أمر الشراء المطلوب",
                     "order_id": command.order_id
                 }
             
@@ -190,7 +190,7 @@ class PostPurchaseOrderHandler(BaseHandler[PostPurchaseOrderCommand, dict]):
             if order.is_posted:
                 return {
                     "success": True,
-                    "message": "Purchase order already posted",
+                    "message": "أمر الشراء مُرحَّل مسبقاً",
                     "order_id": command.order_id,
                     "journal_entry_id": order.journal_entry_id
                 }
@@ -199,7 +199,7 @@ class PostPurchaseOrderHandler(BaseHandler[PostPurchaseOrderCommand, dict]):
             if len(order.lines) == 0:
                 return {
                     "success": False,
-                    "message": "Cannot post purchase order with no lines",
+                    "message": "لا يمكن ترحيل أمر شراء بدون بنود",
                     "order_id": command.order_id
                 }
             
@@ -207,7 +207,7 @@ class PostPurchaseOrderHandler(BaseHandler[PostPurchaseOrderCommand, dict]):
             if not order.supplier_id or not order.supplier_name:
                 return {
                     "success": False,
-                    "message": "Cannot post purchase order without a supplier",
+                    "message": "لا يمكن ترحيل أمر شراء بدون مورد",
                     "order_id": command.order_id
                 }
             
@@ -216,7 +216,7 @@ class PostPurchaseOrderHandler(BaseHandler[PostPurchaseOrderCommand, dict]):
             if order.currency not in supported_currencies:
                 return {
                     "success": False,
-                    "message": f"Unsupported currency: {order.currency}",
+                    "message": f"عملة غير مدعومة للترحيل: {order.currency}",
                     "order_id": command.order_id
                 }
             
@@ -309,7 +309,7 @@ class PostPurchaseOrderHandler(BaseHandler[PostPurchaseOrderCommand, dict]):
                 # في حالة فشل إنشاء حركات المخزون، نرجع خطأ
                 return {
                     "success": False,
-                    "message": f"Failed to create stock movements: {str(e)}",
+                    "message": f"تعذّر إنشاء حركات المخزون: {str(e)}",
                     "order_id": command.order_id,
                     "errors": [str(e)]
                 }
@@ -336,7 +336,7 @@ class PostPurchaseOrderHandler(BaseHandler[PostPurchaseOrderCommand, dict]):
             
             return {
                 "success": True,
-                "message": "Purchase order posted successfully",
+                "message": "تم ترحيل أمر الشراء بنجاح",
                 "order_id": command.order_id,
                 "journal_entry_id": journal_entry_id,
                 "order_number": str(order.number) if order.number else None,

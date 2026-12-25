@@ -45,6 +45,9 @@ class PurchaseOrderModel(Base):
     
     journal_entry_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
     
+    # مرجع إداري حر — إضافي بالكامل، لا يمسّ أي عمود قائم
+    reference: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time, nullable=False)
@@ -67,7 +70,7 @@ class PurchaseOrderModel(Base):
         Index("idx_po_supplier", "supplier_id", "status"),
         Index("idx_po_date", "order_date"),
         Index("idx_po_journal", "journal_entry_id"),
-        CheckConstraint("total_amount >= 0", name="non_negative_total"),
+        CheckConstraint("total_amount >= 0 OR notes LIKE '%مرتجع%'", name="non_negative_total"),
     )
 
 
@@ -99,9 +102,9 @@ class PurchaseOrderLineModel(Base):
     order: Mapped["PurchaseOrderModel"] = relationship("PurchaseOrderModel", back_populates="lines")
     
     __table_args__ = (
-        CheckConstraint("quantity > 0", name="positive_quantity"),
+        CheckConstraint("quantity != 0", name="non_zero_quantity"),
         CheckConstraint("unit_price >= 0", name="non_negative_price"),
         CheckConstraint("received_quantity >= 0", name="non_negative_received"),
-        CheckConstraint("received_quantity <= quantity", name="received_not_exceed_quantity"),
+        CheckConstraint("quantity < 0 OR received_quantity <= quantity", name="received_not_exceed_quantity"),
         Index("idx_pl_order", "order_id", "line_order"),
     )

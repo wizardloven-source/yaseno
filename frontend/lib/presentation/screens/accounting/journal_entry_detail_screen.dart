@@ -10,6 +10,9 @@ import '../../../theme/app_text_styles.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/status_chip.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/ai_explain_button.dart';
+import '../../../presentation/widgets/app_table.dart';
 
 class JournalEntryDetailScreen extends StatefulWidget {
   final String entryId;
@@ -25,7 +28,7 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
   Map<String, dynamic>? _entry;
   bool _isLoading = true;
   String? _error;
-  String _currencySymbol = 'د.ع';
+  String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
 
   @override
   void initState() {
@@ -39,7 +42,7 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
       final res = await _api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? 'د.ع');
+        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
       }
     } catch (_) {}
   }
@@ -67,14 +70,12 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
     try {
       await _api.post('journal-entries/${widget.entryId}/post');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم ترحيل القيد بنجاح'), backgroundColor: AppColors.success),
-        );
+        AppToast.success(context, 'تم ترحيل القيد بنجاح');
         _loadEntry();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.info(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -103,9 +104,7 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
     if (reason == null) return;
     if (reason.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('الرجاء إدخال سبب العكس'), backgroundColor: AppColors.warning),
-        );
+        AppToast.warning(context, 'الرجاء إدخال سبب العكس');
       }
       return;
     }
@@ -116,14 +115,12 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
         queryParameters: {'reason': reason.trim()},
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم عكس القيد بنجاح'), backgroundColor: AppColors.warning),
-        );
+        AppToast.warning(context, 'تم عكس القيد بنجاح');
         _loadEntry();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.info(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -135,6 +132,35 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
         title: Text('تفاصيل القيد #${widget.entryId.length > 8 ? widget.entryId.substring(0, 8) : widget.entryId}'),
         centerTitle: true,
         actions: [
+          if (_entry != null)
+            AiExplainButton(
+              compact: true,
+              recordKind: 'journal_entry',
+              recordId: widget.entryId,
+              summaryBuilder: () {
+                final entry = _entry!;
+                final lines = (entry['lines'] as List? ?? const []);
+                return <String, dynamic>{
+                  'number': entry['number'] ?? '',
+                  'date': entry['date'] ?? '',
+                  'description': entry['description'] ?? '',
+                  'notes': entry['notes'] ?? '',
+                  'total_debit': formatMoney(entry['total_debit']),
+                  'total_credit': formatMoney(entry['total_credit']),
+                  'is_posted': entry['is_posted'] == true ? 'مُرحّل' : 'مسودة',
+                  'lines_count': lines.length,
+                  'lines': lines.take(15).map((raw) {
+                    final line = raw is Map ? raw : const <String, dynamic>{};
+                    return <String, dynamic>{
+                      'account': line['account_name'] ?? line['account_code'] ?? '',
+                      'debit': formatMoney(line['debit']),
+                      'credit': formatMoney(line['credit']),
+                      'description': line['description'] ?? '',
+                    };
+                  }).toList(),
+                };
+              },
+            ),
           if (_entry != null && _entry!['is_posted'] == false) ...[
             IconButton(
               icon: const Icon(Icons.send, color: AppColors.success),
@@ -168,10 +194,12 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
 
   Widget _buildBody() {
     if (_isLoading) return const LoadingState();
-    if (_entry == null) return const EmptyState(
+    if (_entry == null) {
+      return const EmptyState(
       icon: Icons.receipt_long_outlined,
       title: 'القيد غير موجود',
     );
+    }
 
     final lines = (_entry!['lines'] ?? []) as List;
     final totalDebit = parseMoney(_entry!['total_debit']) ?? Decimal.zero;
@@ -207,10 +235,11 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text('بنود القيد', style: AppTextStyles.headlineSmall),
+          const Text('بنود القيد', style: AppTextStyles.headlineSmall),
           const SizedBox(height: 8),
           Card(
-            child: DataTable(
+            child: AppTableSurface(
+child: DataTable(
               columns: const [
                 DataColumn(label: Text('الحساب')),
                 DataColumn(label: Text('الوصف'), numeric: false),
@@ -246,6 +275,7 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
                 ]);
               }).toList(),
             ),
+),
           ),
           const SizedBox(height: 12),
           Container(

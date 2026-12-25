@@ -95,7 +95,7 @@ async def list_employees(current_user: dict = Depends(get_current_user)):
         with bootstrap.uow() as u:
             rows = u.session.execute(text(
                 "SELECT employee_code, name, department_code, job_title, "
-                "salary_amount, currency, status, hire_date "
+                "salary_amount, salary_currency, status, hire_date "
                 "FROM employees ORDER BY employee_code"
             )).mappings().all()
             items = []
@@ -128,14 +128,15 @@ async def list_payruns(current_user: dict = Depends(get_current_user)):
     try:
         with bootstrap.uow() as u:
             rows = u.session.execute(text(
-                "SELECT id, period, total_gross, total_deductions, total_net, "
-                "employee_count, status, created_at FROM payruns ORDER BY created_at DESC"
+                "SELECT id, payrun_number, period, total_gross, total_advances, "
+                "total_net, employee_count, status, created_at "
+                "FROM payruns ORDER BY created_at DESC"
             )).mappings().all()
             items = []
             for r in rows:
                 d = dict(r)
                 d["id"] = str(d["id"])
-                for k in ("total_gross", "total_deductions", "total_net"):
+                for k in ("total_gross", "total_advances", "total_net"):
                     d[k] = float(d[k]) if d[k] is not None else 0.0
                 d["created_at"] = d["created_at"].isoformat() if d["created_at"] else None
                 items.append(d)
@@ -149,13 +150,17 @@ async def payrun_items(payrun_id: str, current_user: dict = Depends(get_current_
     try:
         with bootstrap.uow() as u:
             rows = u.session.execute(text(
-                "SELECT employee_code, gross, deductions, net FROM payroll_items "
+                "SELECT employee_code, employee_name, basic_salary, "
+                "allowances_amount, bonus_amount, advances_deducted, "
+                "other_deductions, gross_pay, net_pay FROM payroll_items "
                 "WHERE payrun_id = CAST(:p AS uuid) ORDER BY employee_code"
             ), {"p": payrun_id}).mappings().all()
             items = []
             for r in rows:
                 d = dict(r)
-                for k in ("gross", "deductions", "net"):
+                for k in ("basic_salary", "allowances_amount", "bonus_amount",
+                          "advances_deducted", "other_deductions",
+                          "gross_pay", "net_pay"):
                     d[k] = float(d[k]) if d[k] is not None else 0.0
                 items.append(d)
         return _ok("بنود مسيّر الرواتب", {"items": items})

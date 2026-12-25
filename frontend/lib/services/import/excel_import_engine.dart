@@ -827,7 +827,7 @@ class ExcelImportEngine {
         final m = resp['message'] ?? resp['detail'];
         if (m is String && m.isNotEmpty) return m;
       }
-      return 'فشل الاتصال بالخادم';
+      return 'فشل الاتصال';
     }
     final msg = e.toString();
     return msg.length > 200 ? 'خطأ غير متوقع' : msg;

@@ -16,7 +16,7 @@ def check(label, cond, extra=""):
         FAIL += 1
         print(f"  [XX] {label} {extra}")
 
-r = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+r = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123456"})
 h = {"Authorization": f"Bearer {r.json()['access_token']}"}
 rand = str(uuid.uuid4().int)[:6]
 

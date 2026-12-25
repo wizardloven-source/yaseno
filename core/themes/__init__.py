@@ -1,28 +1,32 @@
 # core/themes/__init__.py
 """
 Themes System - نظام الثيمات الموحد للتطبيق
+
+ملاحظة معمارية:
+    حُذف theme_manager.py لأنه كان يعتمد على PyQt6 (واجهة مهجورة).
+    الواجهة الرسمية للمشروع هي Flutter، وثيماتها تُدار في
+    frontend/lib/theme/app_theme.dart. هذا المجلد يحتفظ فقط
+    بتعريفات الألوان والمسافات القابلة لإعادة الاستخدام في الخادم
+    (مثل توليد تقارير PDF/Excel).
 """
 
-from .theme_manager import ThemeManager
 from .base_theme import BaseTheme
 from .light_theme import LightTheme
 from .dark_theme import DarkTheme
 from .theme_constants import Colors, Spacing, Typography, BorderRadius
 
-# ✅ إزالة استيراد 'Theme' غير الموجود
-# فقط نحاول استيراد ModernTheme إذا كان موجوداً
+# نحاول استيراد ModernTheme إذا كان موجودًا
 try:
     from .modern_theme import ModernTheme
-except ImportError:
-    ModernTheme = None
+except ImportError:  # noqa: BLE001 - وحدة اختيارية
+    ModernTheme = None  # type: ignore[assignment]
 
 __all__ = [
-    "ThemeManager",
-    "BaseTheme", 
+    "BaseTheme",
     "LightTheme",
     "DarkTheme",
     "Colors",
-    "Spacing", 
+    "Spacing",
     "Typography",
     "BorderRadius",
 ]

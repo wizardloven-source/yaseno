@@ -46,7 +46,14 @@ class FinancialStatementModel(Base):
     period_name: Mapped[str] = mapped_column(String(100), nullable=False)
     fiscal_year: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     period_type: Mapped[str] = mapped_column(
-        Enum('monthly', 'quarterly', 'yearly', 'custom', name='period_type_enum'),
+        # ⚠️ كان الاسم مطابقاً لنوع fiscal_periods.period_type بقيم مختلفة
+        # (month/quarter/year مقابل monthly/quarterly/yearly/custom)، فيمنع
+        # PostgreSQL إنشاء الجدول على قاعدة جديدة. الاسم الآن مستقل والقيم
+        # كما هي، فلا يتأثر أي كود أو بيانات قائمة.
+        Enum(
+            'monthly', 'quarterly', 'yearly', 'custom',
+            name='statement_period_type_enum'
+        ),
         default='custom',
         nullable=False
     )

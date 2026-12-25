@@ -6,6 +6,7 @@ import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
+import '../../../presentation/widgets/app_toast.dart';
 
 class ShippingBoardScreen extends StatefulWidget {
   const ShippingBoardScreen({super.key});
@@ -98,14 +99,12 @@ class _ShippingBoardScreenState extends State<ShippingBoardScreen> {
     try {
       await _api.confirmShipping(shipping['id'].toString());
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم تأكيد الشحنة')));
+        AppToast.success(context, 'تم تأكيد الشحنة');
         await _load();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -187,7 +186,7 @@ class _ShippingBoardScreenState extends State<ShippingBoardScreen> {
         title: const Text('لوحة الشحن'),
         centerTitle: true,
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
       body: _buildBody(),

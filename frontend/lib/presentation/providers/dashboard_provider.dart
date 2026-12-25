@@ -1,5 +1,7 @@
 // frontend/lib/presentation/providers/dashboard_provider.dart
 /// Provider للوحة التحكم الرئيسية
+library;
+
 
 import 'package:flutter/foundation.dart';
 import 'package:decimal/decimal.dart';

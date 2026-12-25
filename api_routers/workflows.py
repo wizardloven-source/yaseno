@@ -57,6 +57,12 @@ class RunMonthlyDepreciationRequest(BaseModel):
     as_of_date: Optional[date] = None
 
 
+def _truncate_error(message: Optional[str]) -> str:
+    """تقصير رسالة الخطأ لعرضها في تقرير التخطي."""
+    text_ = str(message or "فشل الترحيل")
+    return text_[:180]
+
+
 @router.post("/api/assets", response_model=ApiResponse)
 async def create_fixed_asset(
     request: CreateFixedAssetRequest,
@@ -120,6 +126,125 @@ async def list_fixed_assets(
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
 
 
+@router.get("/api/assets/depreciation-preview", response_model=ApiResponse)
+async def depreciation_preview(
+    period: Optional[str] = Query(None, description="الشهر بصيغة YYYY-MM، افتراضياً الشهر الحالي"),
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("assets.run_depreciation"),
+):
+    """
+    معاينة الإهلاك الآلي للفترة قبل الترحيل.
+
+    يُحسب لكل أصل نشط:
+        الإهلاك الشهري = (تكلفة الشراء - القيمة التخريدية) / العمر الإنتاجي بالأشهر
+    بشرط ألا يتجاوز المتبقي من صافي القيمة الدفترية، وألا يكون الأصل قد أُهلك
+    عن نفس الفترة مسبقاً. لا يُرحّل هذا المسار أي قيد محاسبي.
+    """
+    try:
+        from datetime import date as _date
+        from decimal import Decimal as _Dec
+        from sqlalchemy import text as _text
+        from core.infrastructure.db.migrations.m501_fixed_assets_extension import (
+            ensure_fixed_assets_extension,
+        )
+
+        if period:
+            try:
+                year_str, month_str = period.split("-")
+                p_year, p_month = int(year_str), int(month_str)
+                if not (1 <= p_month <= 12):
+                    raise ValueError
+            except (ValueError, AttributeError):
+                return ApiResponse(success=False,
+                                   message="صيغة الشهر غير صحيحة، استخدم YYYY-MM",
+                                   errors=["invalid_period"])
+        else:
+            today = _date.today()
+            p_year, p_month = today.year, today.month
+
+        with bootstrap.uow() as u:
+            ensure_fixed_assets_extension(u.session)
+            rows = u.session.execute(
+                _text(
+                    "SELECT id, code, name, asset_type, status, acquisition_date, "
+                    "       acquisition_cost, salvage_value, useful_life_months, "
+                    "       accumulated_depreciation, last_depreciation_date, "
+                    "       asset_account_code, depreciation_expense_account_code, "
+                    "       accumulated_depreciation_account_code "
+                    "FROM fixed_assets "
+                    "WHERE status IN ('active', 'depreciating') "
+                    "ORDER BY code"
+                )
+            ).fetchall()
+
+        items = []
+        skipped = []
+        total = _Dec("0")
+        for r in rows:
+            cost = _Dec(str(r[6] or 0))
+            salvage = _Dec(str(r[7] or 0))
+            months = int(r[8] or 0)
+            accum = _Dec(str(r[9] or 0))
+            last_dep = r[10]
+            base = {
+                "asset_id": str(r[0]), "asset_code": r[1], "name": r[2],
+                "asset_type": r[3], "status": r[4],
+                "acquisition_date": r[5].isoformat() if r[5] else None,
+                "acquisition_cost": float(cost),
+                "salvage_value": float(salvage),
+                "accumulated_depreciation": float(accum),
+            }
+            if months <= 0:
+                skipped.append({**base, "reason": "العمر الإنتاجي غير محدد"})
+                continue
+            monthly = ((cost - salvage) / _Dec(months)).quantize(_Dec("0.01"))
+            remaining = (cost - salvage - accum).quantize(_Dec("0.01"))
+            if remaining <= _Dec("0"):
+                skipped.append({**base, "reason": "الأصل مُهلك بالكامل"})
+                continue
+            amount = min(monthly, remaining)
+            if amount <= _Dec("0"):
+                skipped.append({**base, "reason": "لا يوجد مبلغ قابل للإهلاك"})
+                continue
+            # لا تُهلك نفس الفترة مرتين
+            if last_dep is not None and (last_dep.year, last_dep.month) >= (p_year, p_month):
+                skipped.append({**base, "reason": "أُهلك عن هذه الفترة مسبقاً"})
+                continue
+            total += amount
+            items.append({
+                **base,
+                "useful_life_months": months,
+                "monthly_depreciation": float(monthly),
+                "depreciation_amount": float(amount),
+                "net_book_value_before": float((cost - accum).quantize(_Dec("0.01"))),
+                "net_book_value_after": float(
+                    (cost - accum - amount).quantize(_Dec("0.01"))),
+                "depreciation_expense_account": r[12] or "5140",
+                "accumulated_depreciation_account": r[13] or "1510",
+            })
+
+        return ApiResponse(
+            success=True, message="تم احتساب معاينة الإهلاك",
+            data={"period": f"{p_year:04d}-{p_month:02d}",
+                  "items": items,
+                  "skipped": skipped,
+                  "asset_count": len(items),
+                  "skipped_count": len(skipped),
+                  "total_depreciation": float(total.quantize(_Dec("0.01"))),
+                  "journal_preview": {
+                      "debit_account": "5140",
+                      "debit_account_name": "إهلاك الأصول الثابتة",
+                      "credit_account": "1510",
+                      "credit_account_name": "مجمع إهلاك الأصول",
+                      "amount": float(total.quantize(_Dec("0.01"))),
+                  }})
+    except (HTTPException, PermissionDeniedError):
+        raise
+    except Exception as e:
+        logger.error(f"Error previewing depreciation: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
 @router.get("/api/assets/{asset_id}", response_model=ApiResponse)
 async def get_fixed_asset(
     asset_id: str,
@@ -146,13 +271,133 @@ async def run_monthly_depreciation(
     current_user: dict = Depends(get_current_user),
     _auth: object = require_permission("assets.run_depreciation"),
 ):
+    """
+    احتساب وترحيل إهلاك الفترة لجميع الأصول النشطة.
+
+    لكل أصل: الإهلاك الشهري = (تكلفة الشراء - القيمة التخريدية) / العمر بالأشهر،
+    بشرط ألا يتجاوز المتبقي من صافي القيمة الدفترية، وألا يُهلك نفس الفترة مرتين.
+    القيد: **مدين** مصروف الإهلاك (5140) ← **دائن** مجمع الإهلاك (1510).
+    """
     try:
-        from core.application.fixed_assets.commands import RunMonthlyDepreciationCommand
-        from fastapi.encoders import jsonable_encoder
-        command_bus = bootstrap.container.resolve("command_bus")
-        data = command_bus.dispatch(RunMonthlyDepreciationCommand(
-            as_of_date=request.as_of_date, posted_by=current_user["username"]))
-        return ApiResponse(success=True, message="تم تشغيل الإهلاك الشهري بنجاح", data=jsonable_encoder(data))
+        from datetime import date as _date
+        from decimal import Decimal as _Dec
+        from sqlalchemy import text as _text
+        from core.infrastructure.db.migrations.m501_fixed_assets_extension import (
+            ensure_fixed_assets_extension,
+        )
+        from core.application.m3_gl import post_journal, gl_line
+
+        as_of = request.as_of_date or _date.today()
+        p_year, p_month = as_of.year, as_of.month
+
+        posted_assets = []
+        skipped = []
+        total = _Dec("0")
+
+        with bootstrap.uow() as u:
+            ensure_fixed_assets_extension(u.session)
+            rows = u.session.execute(
+                _text(
+                    "SELECT id, code, name, acquisition_cost, salvage_value, "
+                    "       useful_life_months, accumulated_depreciation, "
+                    "       last_depreciation_date, "
+                    "       depreciation_expense_account_code, "
+                    "       accumulated_depreciation_account_code "
+                    "FROM fixed_assets "
+                    "WHERE status IN ('active', 'depreciating') "
+                    "ORDER BY code"
+                )
+            ).fetchall()
+
+            for r in rows:
+                asset_id = str(r[0])
+                cost = _Dec(str(r[3] or 0))
+                salvage = _Dec(str(r[4] or 0))
+                months = int(r[5] or 0)
+                accum = _Dec(str(r[6] or 0))
+                last_dep = r[7]
+
+                if months <= 0:
+                    skipped.append({"asset_code": r[1],
+                                    "reason": "العمر الإنتاجي غير محدد"})
+                    continue
+                remaining = (cost - salvage - accum).quantize(_Dec("0.01"))
+                if remaining <= _Dec("0"):
+                    skipped.append({"asset_code": r[1],
+                                    "reason": "الأصل مُهلك بالكامل"})
+                    continue
+                if last_dep is not None and (
+                        (last_dep.year, last_dep.month) >= (p_year, p_month)):
+                    skipped.append({"asset_code": r[1],
+                                    "reason": "أُهلك عن هذه الفترة مسبقاً"})
+                    continue
+
+                monthly = ((cost - salvage) / _Dec(months)).quantize(_Dec("0.01"))
+                amount = min(monthly, remaining)
+                if amount <= _Dec("0"):
+                    skipped.append({"asset_code": r[1],
+                                    "reason": "لا يوجد مبلغ قابل للإهلاك"})
+                    continue
+
+                expense_code = r[8] or "5140"
+                accum_code = r[9] or "1510"
+                entry_date = _date(p_year, p_month, 28)
+                from datetime import datetime as _dt
+                entry_ts = _dt(p_year, p_month, 28, 12, 0, 0)
+
+                res = post_journal(
+                    u, entity_type="fixed_asset", entity_id=asset_id,
+                    description=(f"إهلاك {p_year}-{p_month:02d} للأصل "
+                                 f"{r[1]} - {r[2]}"),
+                    lines=[
+                        gl_line(expense_code, debit=amount),
+                        gl_line(accum_code, credit=amount),
+                    ],
+                    posted_by=current_user["username"],
+                    transaction_type="asset_depreciation",
+                    date=entry_ts, commit=False,
+                )
+                if not getattr(res, "success", False):
+                    skipped.append({
+                        "asset_code": r[1],
+                        "reason": _truncate_error(getattr(res, "message", "")),
+                    })
+                    continue
+                je_id = str(res.journal_entry_id)
+
+                u.session.execute(
+                    _text(
+                        "UPDATE fixed_assets SET "
+                        "  accumulated_depreciation = "
+                        "    ROUND(accumulated_depreciation + :amt, 2), "
+                        "  last_depreciation_date = :d, "
+                        "  journal_entry_id = CAST(:je AS uuid), "
+                        "  updated_at = now() "
+                        "WHERE id = CAST(:id AS uuid)"
+                    ),
+                    {"amt": float(amount), "d": entry_date,
+                     "je": je_id, "id": asset_id},
+                )
+                posted_assets.append({
+                    "asset_code": r[1], "name": r[2],
+                    "depreciation_amount": float(amount),
+                    "journal_entry_id": je_id,
+                })
+                total += amount
+
+            u.commit()
+
+        return ApiResponse(
+            success=True,
+            message=(f"تم ترحيل إهلاك {p_year}-{p_month:02d} "
+                     f"لـ {len(posted_assets)} أصل"),
+            data={"period": f"{p_year:04d}-{p_month:02d}",
+                  "as_of_date": as_of.isoformat(),
+                  "processed": len(posted_assets),
+                  "skipped": skipped,
+                  "skipped_count": len(skipped),
+                  "total_depreciation": float(total.quantize(_Dec("0.01"))),
+                  "items": posted_assets})
     except (HTTPException, PermissionDeniedError):
         raise
     except Exception as e:

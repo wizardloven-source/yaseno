@@ -1,5 +1,7 @@
 // frontend/lib/data/repositories/dashboard_repository.dart
 /// مستودع بيانات لوحة التحكم
+library;
+
 
 import '../models/dashboard_models.dart';
 import '../../services/api_service.dart';

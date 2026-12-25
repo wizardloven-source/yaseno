@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:ya_seen_erp_flutter/services/api_client.dart';
@@ -6,6 +5,10 @@ import 'package:ya_seen_erp_flutter/services/onboarding_service.dart';
 import 'package:ya_seen_erp_flutter/presentation/providers/auth_provider.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/auth/splash_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/auth/login_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/auth/user_picker_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/auth/first_run_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/auth/setup_processing_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/auth/setup_wizard_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/setup/onboarding_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/setup/setup_tour_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/dashboard/dashboard_screen.dart';
@@ -16,6 +19,11 @@ import 'package:ya_seen_erp_flutter/presentation/screens/accounting/opening_bala
 import 'package:ya_seen_erp_flutter/presentation/screens/reports/aging_report_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/reports/reconciliation_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/reports/budgets_screen.dart';
+
+// ============================================================
+// المساعد الذكي (AI Assistant)
+// ============================================================
+import 'package:ya_seen_erp_flutter/presentation/screens/ai/ai_chat_screen.dart';
 
 // ============================================================
 // المحاسبة (Accounting)
@@ -42,6 +50,7 @@ import 'package:ya_seen_erp_flutter/presentation/screens/suppliers/supplier_form
 // ============================================================
 import 'package:ya_seen_erp_flutter/presentation/screens/products/products_list_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/products/product_form_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/categories/categories_screen.dart';
 
 // ============================================================
 // الفواتير (Invoicing)
@@ -49,6 +58,7 @@ import 'package:ya_seen_erp_flutter/presentation/screens/products/product_form_s
 import 'package:ya_seen_erp_flutter/presentation/screens/invoicing/invoice_create_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/invoicing/invoice_detail_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/invoicing/invoice_list_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/invoicing/sales_grid_screen.dart';
 
 // ============================================================
 // الصناديق (Funds)
@@ -153,6 +163,7 @@ import 'package:ya_seen_erp_flutter/presentation/widgets/main_shell.dart';
 // ============================================================
 import 'package:ya_seen_erp_flutter/presentation/screens/assets/assets_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/inventory/inventory_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/inventory/item_stock_card_screen.dart';
 
 // ============================================================
 // المحاسبة الإضافية (Additional Accounting)
@@ -160,6 +171,13 @@ import 'package:ya_seen_erp_flutter/presentation/screens/inventory/inventory_scr
 import 'package:ya_seen_erp_flutter/presentation/screens/accounting/fiscal_periods_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/accounting/account_form_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/accounting/general_ledger_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/accounting/recurring_entries_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/cheques/cheques_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/assets/fixed_assets_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/assets/fixed_asset_detail_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/payroll/payroll_screen.dart'
+    show PayrollManagementScreen;
+import 'package:ya_seen_erp_flutter/presentation/screens/payroll/payroll_run_detail_screen.dart';
 
 // ============================================================
 // التقارير الإضافية (Additional Reports)
@@ -171,29 +189,52 @@ import 'package:ya_seen_erp_flutter/presentation/screens/reports/cash_flow_scree
 // ============================================================
 import 'package:ya_seen_erp_flutter/presentation/screens/auth/profile_screen.dart';
 
+// ============================================================
+// صفحات الأخطاء (Errors)
+// ============================================================
+import 'package:ya_seen_erp_flutter/presentation/screens/errors/not_found_screen.dart';
+
 class AppRouter {
   static final GoRouter router = GoRouter(
     initialLocation: '/splash',
+    // أي مسار لا يطابقه أي GoRoute (سواء بمقطع واحد أو أكثر) يعرض
+    // صفحة 404 موحّدة بدل شاشة الخطأ الحمراء الافتراضية.
+    errorBuilder: (context, state) => NotFoundScreen(
+      attemptedLocation: state.uri.toString(),
+    ),
     redirect: (context, state) {
       final isLoggedIn = ApiClient().isAuthenticated;
       final location = state.matchedLocation;
       if (location == '/splash') return null;
-      final isLoginRoute = location == '/login';
-      if (!isLoggedIn && !isLoginRoute) return '/login';
+      // شاشتا الدخول: اختيار المستخدم ثم كلمة المرور. كلتاهما عامة، وإلا
+      // أُعيد توجيه المستخدم غير المسجّل من الثانية إلى الأولى في حلقة.
+      final isLoginRoute = location == '/login' || location == '/login/password';
+      // معالج الإعداد الأولي يعمل **قبل** وجود أي حساب، فلا يصح تسجيل
+      // الدخول شرطاً له، وإلا دار المستخدم في حلقة: لا مستخدمون ⇒ شاشة
+      // الدخول ⇒ لا مستخدمون إلى ما لا نهاية.
+      final isFirstRunRoute =
+          location == '/first-run' || location == '/first-run/processing';
+      // معالج التهيئة المتدرّج يعمل **بعد** إنشاء المدير الأول: يحتاج توكناً
+      // إدارياً، لذلك هو مسار محمي كبقية التطبيق — لا استثناء من الدخول.
+      final isWizardRoute = location == '/first-run/wizard';
+      if (!isLoggedIn && !isLoginRoute && !isFirstRunRoute) return '/login';
       if (isLoggedIn && isLoginRoute) return '/';
 
       // معالج البداية: إجبار إتمام الإعداد (أو تخطيه) قبل دخول التطبيق
       if (isLoggedIn &&
           location != '/setup' &&
           location != '/setup/tour' &&
+          // معالج التهيئة المتدرّج نفسه: بلا هذا الاستثناء يعيد التوجيه
+          // الشاشة إلى `/setup` في حلقة لا تنتهي، فلا يُكمَل الإعداد أبداً.
+          !isWizardRoute &&
           OnboardingService.instance.requiresSetup) {
         return '/setup';
       }
 
       // §2.3 حماية الوصول للأقسام المتقدمة حسب الصلاحيات
       final auth = context.read<AuthProvider>();
-      if (isLoggedIn && _requiresPermission(location) != null) {
-        final required = _requiresPermission(location)!;
+      if (isLoggedIn && requiredPermissionsFor(location) != null) {
+        final required = requiredPermissionsFor(location)!;
         final allowed = auth.isSuperAdmin ||
             auth.hasPermission('manage_users') ||
             auth.hasAnyPermission(required);
@@ -217,7 +258,60 @@ class AppRouter {
       GoRoute(
         path: '/login',
         name: 'login',
-        builder: (context, state) => const LoginScreen(),
+        builder: (context, state) => const UserPickerScreen(),
+      ),
+      // الخطوة الثانية: كلمة المرور لصاحب الحساب المختار.
+      //
+      // المعاملات تصل عبر query لا عبر state: المسار قد يُعاد بناؤه (تحديث
+      // المتصفح مثلاً)، و query يبقى قابلاً للقراءة بعد إعادة البناء.
+      GoRoute(
+        path: '/login/password',
+        name: 'login_password',
+        builder: (context, state) {
+          final q = state.uri.queryParameters;
+          return LoginScreen(
+            username: q['u'],
+            fullName: q['n'],
+            roleName: q['r'],
+          );
+        },
+      ),
+
+      // ============================================================
+      // الإعداد الأولي (First-Run) — قبل وجود أي حساب
+      // ============================================================
+      //
+      // معالج قصير (٣ خطوات) يجمع بيانات المنشأة والعملة والمدير الأول،
+      // ثم شاشة تجهيز تعرض المراحل الثلاث. هذا غير معالج البداية أدناه:
+      // ذاك يظهر بعد الدخول لمنشأة قائمة، وهذا يُنشئ المنشأة نفسها.
+      GoRoute(
+        path: '/first-run',
+        name: 'first_run',
+        builder: (context, state) => FirstRunScreen(
+          initial: state.extra is FirstRunPayload
+              ? state.extra! as FirstRunPayload
+              : null,
+        ),
+      ),
+      GoRoute(
+        path: '/first-run/processing',
+        name: 'first_run_processing',
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is! FirstRunPayload) {
+            // لا بيانات ⇒ لا شيء يُنفَّذ: نعود للمعالج بدل شاشة معطّلة.
+            return const FirstRunScreen();
+          }
+          return SetupProcessingScreen(payload: extra);
+        },
+      ),
+      // معالج التهيئة المتدرّج: يبدأ تلقائياً بعد إنشاء المدير الأول، ومعالج
+      // البداية (`/setup`) يوجّه إليه بدل لوحة التحكم. مسار مستقل كي لا
+      // يتضخّم `/first-run` بثلاث مراحل تُحفظ كل واحدة على الخادم وحده.
+      GoRoute(
+        path: '/first-run/wizard',
+        name: 'first_run_wizard',
+        builder: (context, state) => const SetupWizardScreen(),
       ),
 
       // ============================================================
@@ -245,6 +339,13 @@ class AppRouter {
             path: '/',
             name: 'dashboard',
             builder: (context, state) => const DashboardScreen(),
+          ),
+
+          // المساعد الذكي (AI Assistant)
+          GoRoute(
+            path: '/ai-assistant',
+            name: 'ai_assistant',
+            builder: (context, state) => const AiChatScreen(),
           ),
 
           // المحاسبة (Accounting)
@@ -350,6 +451,13 @@ class AppRouter {
             },
           ),
 
+          // تصنيفات المنتجات (Categories)
+          GoRoute(
+            path: '/categories',
+            name: 'categories',
+            builder: (context, state) => const CategoriesScreen(),
+          ),
+
           // الفواتير (Invoicing)
           GoRoute(
             path: '/invoices',
@@ -360,6 +468,12 @@ class AppRouter {
             path: '/invoices/create',
             name: 'create_invoice',
             builder: (context, state) => const InvoiceCreateScreen(),
+          ),
+          // يجب أن يسبق '/invoices/:id' كي لا يُطابق 'grid' كمعرّف فاتورة.
+          GoRoute(
+            path: '/invoices/grid',
+            name: 'sales_grid',
+            builder: (context, state) => const SalesGridScreen(),
           ),
           GoRoute(
             path: '/invoices/:id',
@@ -421,6 +535,27 @@ class AppRouter {
             builder: (context, state) {
               final id = state.pathParameters['id']!;
               return PurchaseOrderFormScreen(orderId: id, readOnly: true);
+            },
+          ),
+          // تعديل مسودة أمر الشراء — يتطلّب صلاحية إنشاء/تعديل أوامر الشراء.
+          // بدون هذا المسار كانت شاشة العرض للقراءة فقط، فتعطّل الحفظ
+          // و«اعتماد» و«إلغاء الأمر» كلياً من واجهة المستخدم.
+          GoRoute(
+            path: '/purchase-orders/:id/edit',
+            name: 'edit_purchase_order',
+            redirect: (context, state) {
+              final auth = context.read<AuthProvider>();
+              final allowed = auth.isSuperAdmin ||
+                  auth.hasPermission('purchasing.create_order') ||
+                  auth.hasPermission('modify_draft');
+              if (!allowed) {
+                return '/purchase-orders/${state.pathParameters['id']}';
+              }
+              return null;
+            },
+            builder: (context, state) {
+              final id = state.pathParameters['id']!;
+              return PurchaseOrderFormScreen(orderId: id);
             },
           ),
 
@@ -638,7 +773,9 @@ class AppRouter {
           GoRoute(
             path: '/purchase/grn',
             name: 'grn_entry',
-            builder: (context, state) => const GrnEntryScreen(),
+            builder: (context, state) => GrnEntryScreen(
+              orderId: state.uri.queryParameters['orderId'],
+            ),
           ),
           GoRoute(
             path: '/purchase/matching',
@@ -711,12 +848,55 @@ class AppRouter {
             name: 'inventory',
             builder: (context, state) => const InventoryScreen(),
           ),
+          GoRoute(
+            path: '/inventory/item-card',
+            name: 'item_stock_card',
+            builder: (context, state) => ItemStockCardScreen(
+              initialProductId: state.uri.queryParameters['productId'],
+            ),
+          ),
 
           // المحاسبة الإضافية (Additional Accounting)
           GoRoute(
             path: '/fiscal-periods',
             name: 'fiscal_periods',
             builder: (context, state) => const FiscalPeriodsScreen(),
+          ),
+          GoRoute(
+            path: '/recurring-entries',
+            name: 'recurring_entries',
+            builder: (context, state) => const RecurringEntriesScreen(),
+          ),
+
+          // الحزمة المتقدمة الثانية: الشيكات والأصول الثابتة والرواتب
+          GoRoute(
+            path: '/cheques',
+            name: 'cheques',
+            builder: (context, state) => const ChequesScreen(),
+          ),
+          GoRoute(
+            path: '/fixed-assets',
+            name: 'fixed_assets',
+            builder: (context, state) => const FixedAssetsScreen(),
+          ),
+          GoRoute(
+            path: '/fixed-assets/:id',
+            name: 'fixed_asset_detail',
+            builder: (context, state) => FixedAssetDetailScreen(
+              assetId: state.pathParameters['id']!,
+            ),
+          ),
+          GoRoute(
+            path: '/payroll',
+            name: 'payroll',
+            builder: (context, state) => const PayrollManagementScreen(),
+          ),
+          GoRoute(
+            path: '/payroll/runs/:id',
+            name: 'payroll_run_detail',
+            builder: (context, state) => PayrollRunDetailScreen(
+              runId: state.pathParameters['id']!,
+            ),
           ),
           GoRoute(
             path: '/accounts/create',
@@ -787,27 +967,23 @@ class AppRouter {
           ),
 
           // صفحة 404 (غير موجودة)
+          // `:path` يطابق مقطعاً واحداً فقط، لذا نضيف مساراً ثانياً
+          // بمسارات متداخلة. كلاهما داخل ShellRoute لذا نمرّر embedded: true
+          // كي لا يتكرر Scaffold و AppBar مع MainShell.
           GoRoute(
             path: '/:path',
             name: 'not_found',
-            builder: (context, state) => Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.error_outline, size: 80, color: Colors.grey.shade400),
-                  const SizedBox(height: 16),
-                  Text(
-                    'الصفحة غير موجودة',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton.icon(
-                    onPressed: () => context.go('/'),
-                    icon: const Icon(Icons.dashboard),
-                    label: const Text('العودة للوحة التحكم'),
-                  ),
-                ],
-              ),
+            builder: (context, state) => NotFoundScreen(
+              attemptedLocation: state.uri.toString(),
+              embedded: true,
+            ),
+          ),
+          GoRoute(
+            path: '/:path/:sub',
+            name: 'not_found_nested',
+            builder: (context, state) => NotFoundScreen(
+              attemptedLocation: state.uri.toString(),
+              embedded: true,
             ),
           ),
         ],
@@ -815,17 +991,104 @@ class AppRouter {
     ],
   );
 
-  // §2.3 الصلاحيات المطلوبة لفتح كل قسم متقدم.
-  // المسارات غير المذكورة هي "أساسية" يُسمح بها لكل المستخدمين المصادق عليهم
-  // (مثال: dashboard، العملاء، المنتجات، الفواتير، الصناديق، الدفعات، المخزون).
-  static List<String>? _requiresPermission(String route) {
+  // §2.3 الصلاحيات المطلوبة لفتح كل قسم.
+  //
+  // الفرق بين هذه الدالة والقائمة الجانبية: القائمة تُخفي، وهذه تمنع الوصول.
+  // كان هذا الحرس يغطي المحاسبة والتقارير والإدارة فقط، فبقي `/pos` و`/invoices`
+  // و`/inventory` و`/purchasing` مفتوحةً بالرابط لأي مستخدم داخل — وهو ما لم
+  // يكن يظهر عيبُه لأن الشاشات لم تكن تُخفى قبلاً أيضاً. بعد إخفاء القائمة صار
+  // لازماً أن يمنع الحرس ما يمنعه الإخفاء، وإلا صار الإخفاء تشويشاً: المستخدم
+  // لا يرى الرابط، لكنه يصل إليه بأي إشارة قديمة أو عنوان محفوظ.
+  //
+  // المسارات غير المذكورة "أساسية": لوحة القيادة، الملف الشخصي، الإشعارات،
+  // المساعد الذكي — لا تحتاج صلاحية لأنها شخصية لا تنتمي لقسم محاسبي.
+  ///
+  /// عامة (لا `_`) ليتمكن اختبار `route_permission_test.dart` من تثبيت الخريطة:
+  /// خطأ صامت هنا — مسار يفلت من الحرس — لا يظهر في أي مكان آخر.
+  static List<String>? requiredPermissionsFor(String route) {
     if (route.startsWith('/journal-entries') ||
         route.startsWith('/general-ledger') ||
         route.startsWith('/chart-of-accounts') ||
         route.startsWith('/fiscal-periods') ||
+        route.startsWith('/recurring-entries') ||
         route.startsWith('/opening-balances') ||
+        route.startsWith('/accounts') ||
         route.startsWith('/reports/')) {
       return ['post_entry', 'manage_accounts'];
+    }
+    if (route.startsWith('/cheques') ||
+        route.startsWith('/fixed-assets') ||
+        route.startsWith('/payroll')) {
+      return [
+        'view_cheques',
+        'assets.run_depreciation',
+        'view_payroll',
+        'system_config',
+      ];
+    }
+    // ── المبيعات ونقاط البيع ──
+    if (route.startsWith('/pos')) {
+      return ['pos.sell', 'pos.open_session', 'pos.view_sales'];
+    }
+    if (route.startsWith('/invoices')) {
+      return ['invoicing.view_invoice', 'invoicing.create_invoice'];
+    }
+    if (route.startsWith('/sales')) {
+      return [
+        'sales.view_quotation',
+        'sales.view_order',
+        'sales.view_delivery',
+        'sales.view_picking',
+        'sales.view_shipping',
+      ];
+    }
+    if (route.startsWith('/returns/sales')) {
+      return ['invoicing.return_invoice', 'pos.return'];
+    }
+    // ── المشتريات والمخزون ──
+    if (route.startsWith('/purchase-orders') ||
+        route.startsWith('/purchase/')) {
+      return [
+        'purchasing.view_order',
+        'purchasing.create_order',
+        'purchasing.receive_order',
+        'purchasing.post_order',
+      ];
+    }
+    if (route.startsWith('/returns/purchases')) {
+      return ['purchasing.return_order'];
+    }
+    if (route.startsWith('/inventory')) {
+      return ['inventory.create_movement', 'products.view_product'];
+    }
+    if (route.startsWith('/products') || route.startsWith('/categories')) {
+      return ['products.view_product', 'products.create_product'];
+    }
+    // ── العملاء والموردون والخزينة ──
+    if (route.startsWith('/customers')) {
+      return ['customers.view_customer', 'customers.create_customer'];
+    }
+    if (route.startsWith('/suppliers')) {
+      return ['suppliers.view_supplier', 'suppliers.create_supplier'];
+    }
+    if (route.startsWith('/funds')) {
+      return ['funds.view_fund', 'funds.deposit', 'funds.withdraw'];
+    }
+    if (route.startsWith('/payments')) {
+      return ['payments.view_payment', 'payments.create_payment'];
+    }
+    // ── الموارد البشرية والتصنيع والتشغيل البيني ──
+    //
+    // `hr.py` و`manufacturing.py` و`interop.py` لا تفرض صلاحية على الخادم بعد
+    // (مذكور في التقرير كفجوة). نُقيّد الواجهة بأقرب رمز موجود حتى لا يفتح
+    // مستخدمٌ عادي شاشات لا تخصّه، مع علمنا أن الحجب الحقيقي يحتاج تعديل
+    // الخادم لاحقاً.
+    if (route.startsWith('/hr')) {
+      return ['view_payroll', 'system_config'];
+    }
+    if (route.startsWith('/manufacturing') ||
+        route.startsWith('/interop')) {
+      return ['system_config'];
     }
     if (route.startsWith('/assets') ||
         route.startsWith('/currencies') ||

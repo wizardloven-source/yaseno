@@ -9,6 +9,8 @@ import '../../../theme/app_dimensions.dart';
 import '../../../presentation/widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/app_dialog.dart';
 
 class CurrenciesScreen extends StatefulWidget {
   const CurrenciesScreen({super.key});
@@ -150,9 +152,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
     };
 
     if ((data['code'] ?? '').toString().isEmpty || (data['name'] ?? '').toString().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('الرمز والاسم مطلوبان')),
-      );
+      AppToast.info(context, 'الرمز والاسم مطلوبان');
       return;
     }
 
@@ -167,8 +167,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
     } catch (e) {
       if (!mounted) return;
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -176,27 +175,16 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
   Future<void> _deleteCurrency(String id, String code) async {
     if (code == _baseCurrencyCode) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('لا يمكن حذف العملة الأساسية'), backgroundColor: AppColors.warning),
-        );
+        AppToast.warning(context, 'لا يمكن حذف العملة الأساسية');
       }
       return;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('حذف العملة'),
-        content: Text('هل أنت متأكد من حذف العملة "$code"؟\nقد تتأثر الفواتير والمبيعات المرتبطة بهذه العملة.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              style: TextButton.styleFrom(foregroundColor: AppColors.buttonCancel),
-              child: const Text('إلغاء')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حذف', style: TextStyle(color: AppColors.danger))),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: 'حذف العملة',
+      message: 'هل أنت متأكد من حذف العملة "$code"؟\nقد تتأثر الفواتير والمبيعات المرتبطة بهذه العملة.',
+      confirmLabel: 'حذف',
+      danger: true,
     );
     if (confirmed != true) return;
     try {
@@ -204,8 +192,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
       _loadData();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger));
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -216,8 +203,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
       _loadData();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -237,7 +223,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
-                  value: fromCode,
+                  initialValue: fromCode,
                   decoration: const InputDecoration(labelText: 'من عملة'),
                   items: _currencies
                       .map((c) => DropdownMenuItem(
@@ -249,7 +235,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: toCode,
+                  initialValue: toCode,
                   decoration: const InputDecoration(labelText: 'إلى عملة'),
                   items: _currencies
                       .map((c) => DropdownMenuItem(
@@ -292,8 +278,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
                     });
                   } catch (e) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(ErrorUtils.sanitize(e))));
+                      AppToast.info(context, ErrorUtils.sanitize(e));
                     }
                   }
                 },
@@ -306,9 +291,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
                 if (fromCode == null || toCode == null) return;
                 final rate = parseMoney(rateController.text);
                 if (rate == null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('أدخل سعرًا صحيحًا')),
-                  );
+                  AppToast.info(context, 'أدخل سعرًا صحيحًا');
                   return;
                 }
                 try {
@@ -328,14 +311,11 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
                   if (!ctx.mounted) return;
                   Navigator.pop(ctx);
                   if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تم حفظ سعر الصرف')),
-                  );
+                  AppToast.info(context, 'تم حفظ سعر الصرف');
                 } catch (e) {
                   if (!mounted) return;
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(ErrorUtils.sanitize(e))));
+                    AppToast.info(context, ErrorUtils.sanitize(e));
                   }
                 }
               },
@@ -412,10 +392,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
                       final gain = gainController.text.trim();
                       final loss = lossController.text.trim();
                       if (gain.isEmpty || loss.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('أدخل حسابات الأرباح والخسائر')),
-                        );
+                        AppToast.info(context, 'أدخل حسابات الأرباح والخسائر');
                         return;
                       }
                       setDialogState(() => submitting = true);
@@ -448,8 +425,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
                         }
                       } catch (e) {
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                              content: Text(ErrorUtils.sanitize(e))));
+                          AppToast.info(context, ErrorUtils.sanitize(e));
                         }
                       } finally {
                         if (ctx.mounted) {
@@ -479,13 +455,13 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
           return Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: AppColors.secondaryContainer,
+              color: AppColors.secondaryContainerFor(context),
               borderRadius: BorderRadius.circular(AppDimens.radiusCard),
             ),
             child: Text(
               '1 ${r['from_currency'] ?? ''} = ${rate != null ? formatMoney(rate) : r['rate']} $target',
-              style: const TextStyle(
-                  fontSize: 11, color: AppColors.secondary),
+              style: TextStyle(
+                  fontSize: 11, color: AppColors.secondaryFor(context)),
             ),
           );
         }).toList(),
@@ -501,10 +477,12 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
     final totalGain = parseMoney(data['total_gain'] ?? data['total_gains']) ?? Decimal.zero;
     final totalLoss = parseMoney(data['total_loss'] ?? data['total_losses']) ?? Decimal.zero;
     if (totalGain != Decimal.zero) {
-      rows.add(_resultRow('إجمالي الأرباح', totalGain, AppColors.success));
+      rows.add(_resultRow(
+          'إجمالي الأرباح', totalGain, AppColors.successFor(context)));
     }
     if (totalLoss != Decimal.zero) {
-      rows.add(_resultRow('إجمالي الخسائر', totalLoss, AppColors.danger));
+      rows.add(_resultRow(
+          'إجمالي الخسائر', totalLoss, AppColors.dangerFor(context)));
     }
     final items = data['items'];
     if (items is List && items.isNotEmpty) {
@@ -516,10 +494,16 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
           final gain = parseMoney(item['gain'] ?? item['gain_amount']) ?? Decimal.zero;
           final loss = parseMoney(item['loss'] ?? item['loss_amount']) ?? Decimal.zero;
           if (gain != Decimal.zero) {
-            rows.add(_resultRow('${code.isNotEmpty ? '$code - ' : ''}$name (ربح)', gain, AppColors.success));
+            rows.add(_resultRow(
+                '${code.isNotEmpty ? '$code - ' : ''}$name (ربح)',
+                gain,
+                AppColors.successFor(context)));
           }
           if (loss != Decimal.zero) {
-            rows.add(_resultRow('${code.isNotEmpty ? '$code - ' : ''}$name (خسارة)', loss, AppColors.danger));
+            rows.add(_resultRow(
+                '${code.isNotEmpty ? '$code - ' : ''}$name (خسارة)',
+                loss,
+                AppColors.dangerFor(context)));
           }
         }
       }
@@ -581,6 +565,27 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
           ),
         ),
         actions: [
+          // زر إضافة عملة صريح وواضح في الوضعين النهاري والليلي —
+          // كان الإنشاء متاحاً عبر الزر العائم فقط، فأُضيف هنا ليكون ظاهراً دائماً.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            child: FilledButton.icon(
+              onPressed: () => _showCurrencyDialog(),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('إضافة عملة'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryFor(context),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                textStyle: const TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w700),
+                shape: RoundedRectangleBorder(
+                  borderRadius:
+                      BorderRadius.circular(AppDimens.radiusButtonSmall),
+                ),
+              ),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.published_with_changes),
             onPressed: _showRevaluationDialog,
@@ -591,7 +596,7 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
             onPressed: _showExchangeRateDialog,
             tooltip: 'أسعار الصرف',
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadData),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _loadData),
         ],
       ),
       body: Column(
@@ -599,16 +604,18 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
           if (_error != null)
             MaterialBanner(
               content: Text(ErrorUtils.sanitize(_error)),
-              leading: const Icon(Icons.wifi_off, color: AppColors.warning),
+              leading: Icon(Icons.wifi_off,
+                  color: AppColors.warningFor(context)),
               actions: [
                 TextButton(onPressed: _loadData, child: const Text('إعادة المحاولة')),
               ],
-              backgroundColor: AppColors.warningContainer,
+              backgroundColor: AppColors.warningContainerFor(context),
             ),
           Expanded(child: _buildBody()),
         ],
       ),
       floatingActionButton: FloatingActionButton(
+        tooltip: 'إضافة عملة',
         onPressed: () => _showCurrencyDialog(),
         child: const Icon(Icons.add),
       ),
@@ -645,27 +652,33 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
             child: ListTile(
               leading: CircleAvatar(
                 backgroundColor: isBase
-                    ? AppColors.primaryContainer
-                    : AppColors.secondaryContainer,
+                    ? AppColors.secondaryContainerFor(context)
+                    : AppColors.surfaceFor(context),
                 child: Text(
                   currency['symbol'] ?? '',
                   style: TextStyle(
-                    color: isBase ? AppColors.primary : AppColors.secondary,
+                    color: isBase
+                        ? AppColors.primaryTextFor(context)
+                        : AppColors.textMutedFor(context),
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
               title: Row(
                 children: [
-                  Text('${currency['name'] ?? ''}',
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Expanded(
+                    child: Text('${currency['name'] ?? ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                  ),
                   if (isBase) ...[
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: AppColors.primary,
+                        color: AppColors.primaryFor(context),
                         borderRadius: BorderRadius.circular(AppDimens.radiusCard),
                       ),
                       child: const Text('أساسية',
@@ -680,16 +693,22 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('الرمز: ${currency['code'] ?? ''}'),
+                  Text('الرمز: ${currency['code'] ?? ''}',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMutedFor(context))),
                   Text(
-                      'الاماكن العشرية: ${currency['decimal_places'] ?? 2}'),
+                      'الاماكن العشرية: ${currency['decimal_places'] ?? 2}',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMutedFor(context))),
                   if (currency['code'] == _baseCurrencyCode)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 4),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
                       child: Text('العملة الأساسية',
                           style: TextStyle(
                               fontSize: 11,
-                              color: AppColors.secondary,
+                              color: AppColors.secondaryFor(context),
                               fontWeight: FontWeight.w600)),
                     ),
                   _buildRates(currency),
@@ -702,10 +721,11 @@ class _CurrenciesScreenState extends State<CurrenciesScreen> {
                   if (!isBase)
                     const PopupMenuItem(
                         value: 'base', child: Text('تعيين كأساسية')),
-                  const PopupMenuItem(
+                  PopupMenuItem(
                       value: 'delete',
                       child: Text('حذف',
-                          style: TextStyle(color: AppColors.danger))),
+                          style:
+                              TextStyle(color: AppColors.dangerFor(context)))),
                 ],
                 onSelected: (v) {
                   if (v == 'edit') {

@@ -9,13 +9,154 @@ from datetime import datetime, date, timedelta
 from datetime import date as date_type
 from typing import List, Optional, Dict, Any
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, status, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
+from fastapi.responses import FileResponse
+import subprocess
+import os
+import shutil
+import glob as _glob
+from pathlib import Path
 
 from api_routers.shared import bootstrap, logger, ApiResponse, get_current_user
 from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["settings"])
+
+
+# =============================================================================
+# الإعدادات الموسّعة — مفاتيح مسطّحة مرنة (تُخزن في جدول settings)
+# =============================================================================
+# ملاحظة: التخزين مسطّح (key/value) ولا يتعارض مع أي إعداد قديم.
+# أي مفتاح غير معروف يُحفظ أيضاً كما هو، فلا تفقد البيانات عند الترقية.
+ADVANCED_SETTINGS_DEFAULTS: Dict[str, Any] = {
+    # ── 1) المنشأة والهوية ──────────────────────────────────────
+    "company_name_en": "",
+    "company_activity": "",
+    "company_phone2": "",
+    "company_website": "",
+    # ── 2) المحاسبة والعملات ───────────────────────────────────
+    "accounting_base_currency": "USD",
+    "accounting_decimals": "2",
+    "acc_cash_account": "",
+    "acc_sales_account": "",
+    "acc_purchases_account": "",
+    "acc_inventory_account": "",
+    "acc_customers_account": "",
+    "acc_suppliers_account": "",
+    "acc_retained_earnings_account": "",
+    "acc_fx_diff_account": "",
+    "auto_post_invoices": "false",
+    "auto_post_vouchers": "false",
+    "block_edit_posted": "true",
+    "cost_center_required": "false",
+    # ── 3) الفواتير والمبيعات ونقاط البيع ──────────────────────
+    "inv_prefix": "INV-",
+    "inv_start_number": "1",
+    "quote_prefix": "QT-",
+    "quote_start_number": "1",
+    "pay_prefix": "PAY-",
+    "pay_start_number": "1",
+    "default_payment_type": "cash",
+    "allow_price_edit_invoice": "true",
+    "allow_price_edit_pos": "false",
+    "allow_line_discount": "true",
+    "allow_invoice_discount": "true",
+    "max_discount_percent": "0",
+    "pos_quick_barcode": "true",
+    "credit_limit_warning": "true",
+    # ── 4) المخزون والمشتريات ──────────────────────────────────
+    "inventory_valuation_method": "weighted_average",
+    "allow_negative_stock": "false",
+    "min_stock_alert": "true",
+    "enable_expiry_tracking": "false",
+    "enable_batch_tracking": "false",
+    "default_warehouse_id": "",
+    # ── 5) الضرائب ─────────────────────────────────────────────
+    "tax_enabled": "true",
+    "tax_default_rate": "15",
+    "tax_inclusive_pricing": "false",
+    "tax_tiers": [],
+    # ── 6) الطباعة والقوالب والتسميات ──────────────────────────
+    "print_paper_size": "A4",
+    "print_show_logo": "true",
+    "print_show_tax_number": "true",
+    "print_show_barcode": "false",
+    "print_show_signature": "false",
+    "print_footer_text": "",
+    "print_copies": "1",
+    # اسم الطابعة الافتراضية على هذا الجهاز؛ فارغ = طابعة النظام الافتراضية.
+    "print_printer_name": "",
+    "term_customer": "العميل",
+    "term_supplier": "المورد",
+    "term_invoice": "فاتورة",
+    "term_item": "صنف",
+    # ── 7) المساعد الذكي (AI / OpenCode) ──────────────────────
+    # السياسة الافتراضية: مجاني حصراً + مسودات فقط. لا شيء يُرحّل تلقائياً.
+    "ai_enabled": "true",
+    "ai_provider_id": "opencode",
+    "ai_default_model": "",
+    "ai_binary_path": "",
+    "ai_server_url": "http://127.0.0.1:4096",
+    "ai_free_models_only": "true",
+    "ai_paid_models_enabled": "false",
+    "ai_draft_only_mode": "true",
+    "ai_auto_connect": "true",
+    "ai_share_customers": "true",
+    "ai_share_items": "true",
+    "ai_share_accounts": "true",
+    "ai_share_balances": "false",
+    "ai_temperature": "0.15",
+    "ai_max_history": "6",
+    # ── 8) تحديثات النظام والإصدار (Safe Update Manager) ──────
+    # لا رابط مُدخل مسبقاً: النظام يبقى «غير متصل» حتى يضيف العميل رابطه.
+    # التحديث لا يمسّ data/ ولا backups/ ولا المرفقات ولا الإعدادات المحلية.
+    "sys_update_manifest_url": "",
+    "sys_update_auto_check": "true",
+    "sys_update_channel": "stable",
+    "sys_update_allow_prerelease": "false",
+    "sys_update_keep_backups": "5",
+    "sys_update_last_checked_at": "",
+    "sys_update_last_version": "",
+    # ── 9) قالب النشاط الجاهز (Client Setup Presets) ──────────
+    # القالب يعدّل هذه المفاتيح كمسودة فقط، والحفظ بالزرّ الواحد المعتمد.
+    # لا يمسّ أي مفتاح محميّ (ضرائب/عملة/دليل حسابات/ترقيم/هوية المنشأة).
+    "preset_active": "",
+    "preset_custom_fields": [],
+    "preset_disabled_modules": [],
+    "preset_applied_at": "",
+}
+
+
+def _advanced_to_storable(value: Any) -> str:
+    """تحويل أي قيمة إعداد إلى نص قابل للتخزين دون فقدان النوع المنطقي."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (dict, list)):
+        import json as _json
+        return _json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _advanced_from_stored(key: str, raw: Any) -> Any:
+    """إرجاع القيمة بالشكل المتوقع للواجهة (قائمة/منطقي/نص)."""
+    if raw is None:
+        raw = ADVANCED_SETTINGS_DEFAULTS.get(key, "")
+    if isinstance(raw, (list, dict)):
+        return raw
+    text = str(raw)
+    default = ADVANCED_SETTINGS_DEFAULTS.get(key)
+    if isinstance(default, list):
+        import json as _json
+        try:
+            parsed = _json.loads(text) if text.strip() else []
+            return parsed if isinstance(parsed, list) else []
+        except Exception:
+            return []
+    return text
+
 
 
 # =============================================================================
@@ -150,6 +291,9 @@ class UpdateAllSettingsRequest(BaseModel):
     printer: Optional[Dict[str, Any]] = None
     backup: Optional[Dict[str, Any]] = None
 
+    # الإعدادات الموسّعة المسطّحة (7 تبويبات) — تُحفظ كما هي دون فقدان أي مفتاح
+    advanced: Optional[Dict[str, Any]] = None
+
     # بيانات الشركة (تُخزن كمفاتيح مسطحة في فئة system)
     company_name: Optional[str] = None
     company_logo: Optional[str] = None
@@ -162,6 +306,10 @@ class UpdateAllSettingsRequest(BaseModel):
     tax_number: Optional[str] = None
     fiscal_year_start_month: Optional[int] = None
     multi_currency_enabled: Optional[bool] = None
+    company_name_en: Optional[str] = None
+    company_activity: Optional[str] = None
+    company_phone2: Optional[str] = None
+    company_website: Optional[str] = None
 
 
 # ---------- Customer Branches ----------
@@ -1018,6 +1166,23 @@ async def get_settings(current_user: dict = Depends(get_current_user)):
             data["fiscal_year_start_month"] = saved.get("fiscal_year_start_month", "1")
             data["multi_currency_enabled"] = saved.get("multi_currency_enabled", "false")
 
+            # الإعدادات الموسّعة (7 تبويبات): تُعاد كقاموس مسطّح داخل data["advanced"]
+            stored_all = SettingsRepository().get_all(category="advanced")
+            advanced: Dict[str, Any] = {}
+            for key, default in ADVANCED_SETTINGS_DEFAULTS.items():
+                advanced[key] = _advanced_from_stored(key, stored_all.get(key, default))
+            # أي مفتاح إضافي محفوظ مسبقاً يُعاد كما هو (لا تفقد البيانات)
+            for key, raw in stored_all.items():
+                if key not in advanced:
+                    advanced[key] = _advanced_from_stored(key, raw)
+            data["advanced"] = advanced
+
+            # مرايا مسطّحة للتوافق مع القراءات القديمة لبيانات المنشأة
+            data["company_name_en"] = advanced.get("company_name_en", "")
+            data["company_activity"] = advanced.get("company_activity", "")
+            data["company_phone2"] = advanced.get("company_phone2", "")
+            data["company_website"] = advanced.get("company_website", "")
+
         return ApiResponse(success=True, message="تم جلب الإعدادات بنجاح", data=jsonable_encoder(data))
     except Exception as e:
         logger.error(f"Error getting settings: {e}", exc_info=True)
@@ -1078,23 +1243,12 @@ async def update_all_settings(
     try:
         from core.application.settings.commands import UpdateAllSettingsCommand
         from fastapi.encoders import jsonable_encoder
-        command_bus = bootstrap.container.resolve("command_bus")
-        command = UpdateAllSettingsCommand(
-            ui=request.ui,
-            invoicing=request.invoicing,
-            purchasing=request.purchasing,
-            products=request.products,
-            customers=request.customers,
-            suppliers=request.suppliers,
-            users=request.users,
-            notifications=request.notifications,
-            printer=request.printer,
-            backup=request.backup,
-            updated_by=current_user["username"],
-        )
-        result = command_bus.dispatch(command)
+        from core.infrastructure.db.postgres.settings_repository import SettingsRepository
 
-        # حفظ بيانات الشركة كمسطحة في فئة system (متوافقة مع تطبيق الإعدادات)
+        repo = SettingsRepository()
+
+        # ── 1) حفظ بيانات المنشأة والإعدادات الموسّعة أولاً ─────────────
+        # (حتى لو تعذّر مسار الـ command bus لا تضيع إعدادات التبويبات الجديدة)
         company_data = {
             "company_name": request.company_name,
             "company_logo": request.company_logo,
@@ -1106,16 +1260,63 @@ async def update_all_settings(
             "commercial_registration": request.commercial_registration,
             "tax_number": request.tax_number,
         }
+        company_data.update({
+            "company_name_en": request.company_name_en,
+            "company_activity": request.company_activity,
+            "company_phone2": request.company_phone2,
+            "company_website": request.company_website,
+        })
         company_data = {k: v for k, v in company_data.items() if v is not None}
         if request.fiscal_year_start_month is not None:
             company_data["fiscal_year_start_month"] = str(request.fiscal_year_start_month)
         if request.multi_currency_enabled is not None:
             company_data["multi_currency_enabled"] = "true" if request.multi_currency_enabled else "false"
         if company_data:
-            from core.infrastructure.db.postgres.settings_repository import SettingsRepository
-            SettingsRepository().set_bulk(company_data, category="system")
+            repo.set_bulk(company_data, category="system")
 
-        return ApiResponse(success=True, message="تم تحديث الإعدادات بنجاح", data=jsonable_encoder(result))
+        saved_advanced = 0
+        if request.advanced:
+            advanced_data: Dict[str, str] = {}
+            for key, value in request.advanced.items():
+                if not isinstance(key, str) or not key.strip():
+                    continue
+                advanced_data[key.strip()] = _advanced_to_storable(value)
+            if advanced_data:
+                saved_advanced = repo.set_bulk(advanced_data, category="advanced")
+
+        # ── 2) تحديث فئات الإعدادات القديمة (اختياري/متوافق للخلف) ──────
+        command_error: Optional[str] = None
+        result: Any = {"advanced_saved": saved_advanced}
+        sections = [
+            request.ui, request.invoicing, request.purchasing, request.products,
+            request.customers, request.suppliers, request.users,
+            request.notifications, request.printer, request.backup,
+        ]
+        if any(s for s in sections):
+            try:
+                command_bus = bootstrap.container.resolve("command_bus")
+                command = UpdateAllSettingsCommand(
+                    ui=request.ui,
+                    invoicing=request.invoicing,
+                    purchasing=request.purchasing,
+                    products=request.products,
+                    customers=request.customers,
+                    suppliers=request.suppliers,
+                    users=request.users,
+                    notifications=request.notifications,
+                    printer=request.printer,
+                    backup=request.backup,
+                    updated_by=current_user["username"],
+                )
+                result = command_bus.dispatch(command)
+            except Exception as ce:
+                command_error = str(ce)
+                logger.warning(f"Settings sections update failed (advanced still saved): {ce}")
+
+        message = "تم تحديث الإعدادات بنجاح"
+        if command_error:
+            message = "تم حفظ الإعدادات الأساسية، وتعذّر تحديث بعض الفئات القديمة"
+        return ApiResponse(success=True, message=message, data=jsonable_encoder(result))
     except Exception as e:
         logger.error(f"Error updating all settings: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -1796,6 +1997,113 @@ async def reopen_fiscal_period(period_id: str, current_user: dict = Depends(get_
 # YEAR-END CLOSING (إقفال السنة المالية)
 # =============================================================================
 
+@router.get("/api/fiscal-periods/{period_id}/closing-summary", response_model=ApiResponse)
+async def get_fiscal_year_closing_summary(period_id: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("settings.manage_fiscal_periods")):
+    """
+    ملخص أرصدة الإيرادات والمصروفات للسنة المالية التابعة للفترة المحددة،
+    يُستخدم في معالج الإقفال السنوي لعرض النتيجة قبل التنفيذ.
+    """
+    try:
+        from sqlalchemy import text
+
+        with bootstrap.uow() as uow:
+            period = uow.session.execute(text(
+                "SELECT id, fiscal_year_id, name, start_date, end_date, is_closed "
+                "FROM fiscal_periods WHERE id::text = :pid"
+            ), {"pid": period_id}).mappings().first()
+            if period is None:
+                return ApiResponse(success=False, message="الفترة المالية غير موجودة")
+
+            year = uow.session.execute(text(
+                "SELECT id, code, name, start_date, end_date, status "
+                "FROM fiscal_years WHERE id::text = :fyid"
+            ), {"fyid": str(period["fiscal_year_id"])}).mappings().first()
+            if year is None:
+                return ApiResponse(success=False, message="السنة المالية غير موجودة")
+
+            year_start = year["start_date"]
+            year_end = year["end_date"] or year["start_date"]
+            year_start = year_start.date() if hasattr(year_start, "date") else year_start
+            year_end = year_end.date() if hasattr(year_end, "date") else year_end
+
+            rev_rows = uow.session.execute(text(
+                "SELECT a.code, a.name, "
+                "COALESCE(SUM(l.credit_amount), 0) AS credit, "
+                "COALESCE(SUM(l.debit_amount), 0) AS debit "
+                "FROM ledger_entries l JOIN accounts a ON a.id = l.account_id "
+                "JOIN journal_entries j ON j.id = l.journal_entry_id "
+                "WHERE a.account_type = 'revenue' AND j.is_posted = TRUE "
+                "AND COALESCE(j.transaction_type, '') <> 'year_end_closing' "
+                "AND l.entry_date::date >= :start AND l.entry_date::date <= :end "
+                "GROUP BY a.code, a.name ORDER BY a.code"
+            ), {"start": year_start, "end": year_end}).mappings().all()
+
+            exp_rows = uow.session.execute(text(
+                "SELECT a.code, a.name, "
+                "COALESCE(SUM(l.debit_amount), 0) AS debit, "
+                "COALESCE(SUM(l.credit_amount), 0) AS credit "
+                "FROM ledger_entries l JOIN accounts a ON a.id = l.account_id "
+                "JOIN journal_entries j ON j.id = l.journal_entry_id "
+                "WHERE a.account_type = 'expense' AND j.is_posted = TRUE "
+                "AND COALESCE(j.transaction_type, '') <> 'year_end_closing' "
+                "AND l.entry_date::date >= :start AND l.entry_date::date <= :end "
+                "GROUP BY a.code, a.name ORDER BY a.code"
+            ), {"start": year_start, "end": year_end}).mappings().all()
+
+            revenue_total = Decimal("0")
+            revenue_items = []
+            for r in rev_rows:
+                bal = Decimal(r["credit"]) - Decimal(r["debit"])
+                revenue_total += bal
+                if bal != Decimal("0"):
+                    revenue_items.append({
+                        "account_code": r["code"],
+                        "account_name": r["name"],
+                        "amount": float(bal),
+                    })
+
+            expense_total = Decimal("0")
+            expense_items = []
+            for r in exp_rows:
+                bal = Decimal(r["debit"]) - Decimal(r["credit"])
+                expense_total += bal
+                if bal != Decimal("0"):
+                    expense_items.append({
+                        "account_code": r["code"],
+                        "account_name": r["name"],
+                        "amount": float(bal),
+                    })
+
+            currency_row = uow.session.execute(text(
+                "SELECT symbol FROM currencies WHERE is_base = TRUE LIMIT 1"
+            )).mappings().first()
+            currency_symbol = currency_row["symbol"] if currency_row else "د.ع"
+
+        return ApiResponse(
+            success=True,
+            message="تم جلب ملخص الإقفال السنوي بنجاح",
+            data={
+                "period_id": period_id,
+                "period_name": period["name"],
+                "period_is_closed": bool(period["is_closed"]),
+                "fiscal_year_code": year["code"],
+                "fiscal_year_name": year["name"],
+                "fiscal_year_status": year["status"],
+                "start_date": str(year_start),
+                "end_date": str(year_end),
+                "currency_symbol": currency_symbol,
+                "total_revenue": float(revenue_total),
+                "total_expense": float(expense_total),
+                "net_income": float(revenue_total - expense_total),
+                "revenue_items": revenue_items,
+                "expense_items": expense_items,
+            },
+        )
+    except Exception as e:
+        logger.error(f"Error building fiscal year closing summary: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
 @router.post("/api/fiscal-periods/{period_id}/close-year", response_model=ApiResponse)
 async def close_fiscal_year(period_id: str, request: CloseYearRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("settings.manage_fiscal_periods")):
     try:
@@ -1859,16 +2167,24 @@ async def close_fiscal_year(period_id: str, request: CloseYearRequest, current_u
             total_net = Decimal("0")
             for r in rev_rows:
                 bal = Decimal(r["credit"]) - Decimal(r["debit"])
-                if bal > 0:
-                    lines.append({"account_code": r["code"], "debit": bal, "description": "إقفال السنة - حساب الإيراد"})
-                    lines.append({"account_code": request.retained_earnings_code, "credit": bal, "description": "إقفال السنة - الأرباح المحتجزة"})
+                if bal != Decimal("0"):
+                    if bal > 0:
+                        lines.append({"account_code": r["code"], "debit": bal, "description": "إقفال السنة - حساب الإيراد"})
+                        lines.append({"account_code": request.retained_earnings_code, "credit": bal, "description": "إقفال السنة - الأرباح المحتجزة"})
+                    else:
+                        lines.append({"account_code": r["code"], "credit": abs(bal), "description": "إقفال السنة - حساب الإيراد"})
+                        lines.append({"account_code": request.retained_earnings_code, "debit": abs(bal), "description": "إقفال السنة - الأرباح المحتجزة"})
                     summary.append({"account_code": r["code"], "type": "revenue", "amount": float(bal)})
                     total_net += bal
             for r in exp_rows:
                 bal = Decimal(r["debit"]) - Decimal(r["credit"])
-                if bal > 0:
-                    lines.append({"account_code": r["code"], "credit": bal, "description": "إقفال السنة - حساب المصروف"})
-                    lines.append({"account_code": request.retained_earnings_code, "debit": bal, "description": "إقفال السنة - الأرباح المحتجزة"})
+                if bal != Decimal("0"):
+                    if bal > 0:
+                        lines.append({"account_code": r["code"], "credit": bal, "description": "إقفال السنة - حساب المصروف"})
+                        lines.append({"account_code": request.retained_earnings_code, "debit": bal, "description": "إقفال السنة - الأرباح المحتجزة"})
+                    else:
+                        lines.append({"account_code": r["code"], "debit": abs(bal), "description": "إقفال السنة - حساب المصروف"})
+                        lines.append({"account_code": request.retained_earnings_code, "credit": abs(bal), "description": "إقفال السنة - الأرباح المحتجزة"})
                     summary.append({"account_code": r["code"], "type": "expense", "amount": float(bal)})
                     total_net -= bal
 
@@ -2188,3 +2504,262 @@ async def get_opening_balances(current_user: dict = Depends(get_current_user), _
     except Exception as e:
         logger.error(f"Error getting opening balances: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+# =============================================================================
+# BACKUP & RESTORE (النسخ الاحتياطي والاستعادة)
+# =============================================================================
+
+BACKUP_DIR = Path(__file__).resolve().parent.parent.parent / "backups"
+
+
+class BackupResponse(BaseModel):
+    success: bool
+    message: str
+    filename: Optional[str] = None
+    file_path: Optional[str] = None
+    file_size: Optional[int] = None
+    created_at: Optional[str] = None
+
+
+class BackupFileInfo(BaseModel):
+    filename: str
+    file_path: str
+    size_bytes: int
+    size_mb: float
+    created_at: str
+
+
+class RestoreRequest(BaseModel):
+    filename: Optional[str] = Field(None, description="اسم ملف النسخة الاحتياطية للاستعادة")
+
+
+def _ensure_backup_dir() -> Path:
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    return BACKUP_DIR
+
+
+def _get_db_url() -> str:
+    import os
+    db_url = os.getenv("DATABASE_URL")
+    if not db_url:
+        raise RuntimeError("DATABASE_URL غير مضبط في البيئة")
+    return db_url
+
+
+def _parse_pg_url(db_url: str) -> dict:
+    # postgresql://user:password@host:port/dbname
+    from urllib.parse import urlparse
+    p = urlparse(db_url)
+    return {
+        "user": p.username,
+        "password": p.password,
+        "host": p.hostname,
+        "port": p.port or 5432,
+        "dbname": p.path.lstrip("/"),
+    }
+
+
+def _run_pg_dump(params: dict, output_path: Path) -> None:
+    env = os.environ.copy()
+    if params.get("password"):
+        env["PGPASSWORD"] = params["password"]
+    cmd = [
+        "pg_dump",
+        "-h", str(params["host"]),
+        "-p", str(params["port"]),
+        "-U", params["user"],
+        "-d", params["dbname"],
+        "-F", "c",  # custom format (compressed)
+        "-f", str(output_path),
+    ]
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300)
+    if result.returncode != 0:
+        raise RuntimeError(f"pg_dump فشل: {result.stderr.strip() or result.stdout.strip()}")
+
+
+def _run_pg_restore(params: dict, input_path: Path) -> None:
+    env = os.environ.copy()
+    if params.get("password"):
+        env["PGPASSWORD"] = params["password"]
+    # أولاً قم بحذف وإعادة إنشاء قاعدة البيانات (نبسط عبر drop/create)
+    drop_cmd = [
+        "dropdb",
+        "-h", str(params["host"]),
+        "-p", str(params["port"]),
+        "-U", params["user"],
+        "--if-exists",
+        params["dbname"],
+    ]
+    create_cmd = [
+        "createdb",
+        "-h", str(params["host"]),
+        "-p", str(params["port"]),
+        "-U", params["user"],
+        params["dbname"],
+    ]
+    restore_cmd = [
+        "pg_restore",
+        "-h", str(params["host"]),
+        "-p", str(params["port"]),
+        "-U", params["user"],
+        "-d", params["dbname"],
+        "-v",
+        str(input_path),
+    ]
+
+    for cmd in (drop_cmd, create_cmd, restore_cmd):
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+        if result.returncode != 0:
+            raise RuntimeError(f"أمر قاعدة البيانات فشل: {' '.join(cmd)}\n{result.stderr.strip() or result.stdout.strip()}")
+
+
+@router.post("/api/settings/backup", response_model=ApiResponse, summary="أخذ نسخة احتياطية من قاعدة بيانات PostgreSQL")
+async def backup_database(current_user: dict = Depends(get_current_user), _auth: object = require_permission("admin")):
+    try:
+        backup_dir = _ensure_backup_dir()
+        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        filename = f"ya_seen_erp_backup_{timestamp}.dump"
+        output_path = backup_dir / filename
+
+        params = _parse_pg_url(_get_db_url())
+        _run_pg_dump(params, output_path)
+
+        stat = output_path.stat()
+        created_iso = datetime.utcfromtimestamp(stat.st_mtime).isoformat() + "Z"
+
+        return ApiResponse(
+            success=True,
+            message="تم أخذ النسخة الاحتياطية بنجاح",
+            data={
+                "filename": filename,
+                "file_path": str(output_path),
+                "file_size": stat.st_size,
+                "size_mb": round(stat.st_size / (1024 * 1024), 2),
+                "created_at": created_iso,
+            },
+        )
+    except Exception as e:
+        logger.error(f"Backup failed: {e}", exc_info=True)
+        return ApiResponse(success=False, message=f"فشل أخذ النسخة الاحتياطية: {str(e)}", errors=[str(e)])
+
+
+@router.get("/api/settings/backups", response_model=ApiResponse, summary="قائمة بالنسخ الاحتياطية المحفوظة")
+async def list_backups(current_user: dict = Depends(get_current_user), _auth: object = require_permission("admin")):
+    try:
+        backup_dir = _ensure_backup_dir()
+        files = []
+        for f in sorted(backup_dir.glob("*.dump"), key=lambda p: p.stat().st_mtime, reverse=True):
+            stat = f.stat()
+            created_iso = datetime.utcfromtimestamp(stat.st_mtime).isoformat() + "Z"
+            files.append({
+                "filename": f.name,
+                "file_path": str(f),
+                "size_bytes": stat.st_size,
+                "size_mb": round(stat.st_size / (1024 * 1024), 2),
+                "created_at": created_iso,
+            })
+        return ApiResponse(success=True, message="تم جلب النسخ الاحتياطية بنجاح", data={"backups": files, "total": len(files)})
+    except Exception as e:
+        logger.error(f"List backups failed: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.get("/api/settings/maintenance-info", response_model=ApiResponse, summary="معلومات الصيانة: مجلد النسخ، حجم القاعدة، عدد الجداول")
+async def maintenance_info(current_user: dict = Depends(get_current_user), _auth: object = require_permission("admin")):
+    try:
+        backup_dir = _ensure_backup_dir()
+        info: Dict[str, Any] = {
+            "backup_folder": str(backup_dir),
+            "backup_count": 0,
+            "backup_total_bytes": 0,
+            "backup_total_mb": 0.0,
+            "db_size": "",
+            "db_size_bytes": 0,
+            "table_count": 0,
+            "db_name": "",
+        }
+        try:
+            dumps = list(backup_dir.glob("*.dump"))
+            info["backup_count"] = len(dumps)
+            total = sum(f.stat().st_size for f in dumps)
+            info["backup_total_bytes"] = total
+            info["backup_total_mb"] = round(total / (1024 * 1024), 2)
+        except Exception as be:
+            logger.warning(f"Backup size scan failed: {be}")
+
+        try:
+            db_url = _get_db_url()
+            params = _parse_pg_url(db_url)
+            info["db_name"] = params.get("dbname") or ""
+            import psycopg2
+            conn = psycopg2.connect(
+                host=params["host"], port=params["port"],
+                user=params["user"], password=params["password"],
+                dbname=params["dbname"],
+            )
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT pg_database_size(current_database())")
+                    row = cur.fetchone()
+                    size_bytes = int(row[0]) if row and row[0] is not None else 0
+                    info["db_size_bytes"] = size_bytes
+                    info["db_size"] = f"{size_bytes / (1024 * 1024):.2f} MB"
+                    cur.execute(
+                        "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
+                    )
+                    trow = cur.fetchone()
+                    info["table_count"] = int(trow[0]) if trow else 0
+            finally:
+                conn.close()
+        except Exception as de:
+            logger.warning(f"DB size query failed: {de}")
+
+        return ApiResponse(success=True, message="تم جلب معلومات الصيانة", data=info)
+    except Exception as e:
+        logger.error(f"Maintenance info failed: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.get("/api/settings/backup/download/{filename}", response_class=FileResponse, summary="تنزيل نسخة احتياطية")
+async def download_backup(filename: str, current_user: dict = Depends(get_current_user), _auth: object = require_permission("admin")):
+    backup_dir = _ensure_backup_dir()
+    file_path = backup_dir / filename
+    if not file_path.exists() or not file_path.is_file():
+        raise HTTPException(status_code=404, detail="ملف النسخة الاحتياطية غير موجود")
+    return FileResponse(path=str(file_path), filename=filename, media_type="application/octet-stream")
+
+
+@router.post("/api/settings/restore", response_model=ApiResponse, summary="استعادة نسخة احتياطية (مع أخذ نسخة وقائية تلقائية)")
+async def restore_database(request: RestoreRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("admin")):
+    try:
+        if not request.filename:
+            return ApiResponse(success=False, message="يجب تحديد اسم ملف النسخة الاحتياطية", errors=["filename is required"])
+
+        backup_dir = _ensure_backup_dir()
+        file_path = backup_dir / request.filename
+        if not file_path.exists() or not file_path.is_file():
+            return ApiResponse(success=False, message="ملف النسخة الاحتياطية غير موجود", errors=[f"{request.filename} not found"])
+
+        # أخذ نسخة وقائية تلقائية قبل الاستعادة
+        safety_timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        safety_name = f"ya_seen_erp_safety_before_restore_{safety_timestamp}.dump"
+        safety_path = backup_dir / safety_name
+        shutil.copy2(file_path, safety_path)
+
+        params = _parse_pg_url(_get_db_url())
+        _run_pg_restore(params, file_path)
+
+        return ApiResponse(
+            success=True,
+            message="تم استعادة النسخة الاحتياطية بنجاح",
+            data={
+                "restored_from": request.filename,
+                "safety_backup": safety_name,
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Restore failed: {e}", exc_info=True)
+        return ApiResponse(success=False, message=f"فشل الاستعادة: {str(e)}", errors=[str(e)])

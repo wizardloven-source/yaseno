@@ -5,6 +5,7 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_toast.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -61,16 +62,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         'new_password': _newPasswordController.text,
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم تغيير كلمة المرور بنجاح'), backgroundColor: AppColors.success),
-        );
+        AppToast.success(context, 'تم تغيير كلمة المرور بنجاح');
         _oldPasswordController.clear();
         _newPasswordController.clear();
         _confirmPasswordController.clear();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger));
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     } finally {
       if (mounted) setState(() => _isChangingPassword = false);
@@ -120,7 +119,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       AppCard(
                         child: Column(
                           children: [
-                            CircleAvatar(
+                            const CircleAvatar(
                               radius: 48,
                               backgroundColor: AppColors.primaryContainer,
                               child: Icon(
@@ -137,7 +136,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             const SizedBox(height: 4),
                             Text(
                               _userInfo?['email'] ?? '',
-                              style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+                              style: const TextStyle(fontSize: 14, color: AppColors.textSecondary),
                             ),
                             const SizedBox(height: 12),
                             if (_userInfo?['roles'] != null)

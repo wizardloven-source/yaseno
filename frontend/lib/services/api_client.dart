@@ -22,7 +22,14 @@ class ApiClient {
     return 'http://127.0.0.1:8000/api';
   }
 
-  String _baseUrl = _envBaseUrl.isNotEmpty ? _envBaseUrl : _defaultBaseUrl;
+  static String get baseUrl {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:8000/api';
+    }
+    return 'http://127.0.0.1:8000/api';
+  }
+
+  final String _baseUrl = _envBaseUrl.isNotEmpty ? _envBaseUrl : _defaultBaseUrl;
   String? _accessToken;
   String? _refreshToken;
   Completer<void>? _refreshMutex;
@@ -151,7 +158,7 @@ class ApiClient {
         throw Exception(response.data['detail'] ?? 'فشل تسجيل الدخول');
       }
     } on DioException catch (e) {
-      throw Exception(e.response?.data['detail'] ?? 'خطأ في الاتصال بالخادم');
+      throw Exception(e.response?.data['detail'] ?? 'خطأ في الاتصال');
     }
   }
   
@@ -815,4 +822,354 @@ class ApiClient {
       return false;
     }
   }
+
+  // =========================================================================
+  // التهيئة الأولى (Setup) — تعمل قبل وجود أي حساب
+  // =========================================================================
+
+  /// حالة التهيئة. تُرجع null عند تعذّر الوصول إلى الخادم (لا تنشئ
+  /// حساباً ولا تفترض «جاهز»).
+  Future<Map<String, dynamic>?> fetchSetupStatus() async {
+    final probe = await probeSetupStatus();
+    return probe.data;
+  }
+
+  /// فحص جاهزية النظام مع **سبب الفشل** بدل null أعمى.
+  ///
+  /// شاشة البداية تحتاج أن تقول للمستخدم *لماذا* لم يجهز النظام بعد:
+  /// «الخادم لم يبدأ» يختلف عن «قاعدة البيانات تُجهَّز» يختلف عن
+  /// «الطلبات كثيرة جداً». الـ null القديم كان يمحو الفرق كله فيظهر
+  /// تأخير عام لا يُشخّص.
+  ///
+  /// المهلة قصيرة عمداً (ثانيتان) لأن هذا فحص استطلاعي يتكرّر — أي مهلة
+  /// أطول من ذلك تُجمّد الاستطلاع وتُوهم بالتأخير.
+  Future<SetupProbe> probeSetupStatus() async {
+    try {
+      final response = await _dio.get(
+        '/setup/status',
+        options: Options(
+          receiveTimeout: const Duration(seconds: 2),
+          sendTimeout: const Duration(seconds: 2),
+        ),
+      );
+      if (response.statusCode == 200 && response.data['success'] == true) {
+        final raw = response.data['data'];
+        if (raw is Map) {
+          return SetupProbe(data: Map<String, dynamic>.from(raw));
+        }
+        return const SetupProbe(failure: SetupProbeFailure.serverStarting);
+      }
+      return const SetupProbe(failure: SetupProbeFailure.serverStarting);
+    } on DioException catch (e) {
+      final int? code = e.response?.statusCode;
+      if (code == 429) {
+        // الخادم حيّ لكنه يرفض الطلبات المتقاربة: ليس فشلاً — نُبطئ فقط.
+        return const SetupProbe(failure: SetupProbeFailure.throttled);
+      }
+      if (code == 503 || code == 502 || code == 504) {
+        return const SetupProbe(failure: SetupProbeFailure.serverStarting);
+      }
+      if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.sendTimeout ||
+          e.type == DioExceptionType.receiveTimeout) {
+        return const SetupProbe(failure: SetupProbeFailure.serverStarting);
+      }
+      return const SetupProbe(failure: SetupProbeFailure.unreachable);
+    } catch (_) {
+      return const SetupProbe(failure: SetupProbeFailure.unreachable);
+    }
+  }
+
+  /// تنفيذ التهيئة الأولى: المنشأة + العملة + المدير الأول.
+  Future<Map<String, dynamic>> bootstrapSetup({
+    required String companyName,
+    required String adminUsername,
+    required String adminFullName,
+    required String adminPassword,
+    String baseCurrency = 'USD',
+    String beneficiaryLabel = '',
+    String address = '',
+    String city = '',
+    String country = '',
+    String phone = '',
+    String email = '',
+    String adminEmail = '',
+  }) async {
+    final response = await _dio.post('/setup/bootstrap', data: {
+      'company': {
+        'name': companyName,
+        'beneficiary_label': beneficiaryLabel,
+        'base_currency': baseCurrency,
+        'address': address,
+        'city': city,
+        'country': country,
+        'phone': phone,
+        'email': email,
+      },
+      'admin': {
+        'username': adminUsername,
+        'full_name': adminFullName,
+        'email': adminEmail,
+        'password': adminPassword,
+      },
+    });
+    final data = response.data;
+    return data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+  }
+
+  // =========================================================================
+  // معالج التهيئة المتدرّج (بعد إنشاء المدير) — يحتاج توكن إداري
+  // =========================================================================
+
+  /// حالة المعالج كاملة: هل أُتمّ؟ ما الخطوة التالية؟ ما الإعدادات المحفوظة؟
+  ///
+  /// تُرجع `null` عند تعذّر القراءة بدل حالة مخترعة: شاشة المعالج تفضّل
+  /// إظهار «تعذّر التحميل» على فتح خطوة تُعيد كتابة إعدادات صحيحة.
+  Future<Map<String, dynamic>?> fetchWizardState() async {
+    try {
+      final response = await _dio.get('/setup/wizard');
+      if (response.statusCode == 200 && response.data['success'] == true) {
+        final raw = response.data['data'];
+        if (raw is Map) return Map<String, dynamic>.from(raw);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// حفظ سياسة رؤية المستخدمين. تُرجع `true` عند النجاح فقط.
+  Future<bool> saveVisibilityPolicy(Map<String, bool> policy) async {
+    try {
+      final response = await _dio.post('/setup/wizard/visibility', data: policy);
+      return response.statusCode == 200 && response.data['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// حفظ ربط مزوّد الذكاء الاصطناعي.
+  ///
+  /// المفتاح يُرسل مرة واحدة ويُخزَّن مشفّراً على الخادم؛ لا يُعاد إلينا
+  /// أبداً، ولذلك لا يوجد مقابل له في أي استجابة. القيمة الفارغة تعني
+  /// «لا تغيير»، و`clearKey` يعني «احذف المفتاح المحفوظ».
+  Future<bool> saveAiProviderConfig({
+    required String providerId,
+    String baseUrl = '',
+    String model = '',
+    double timeout = 60,
+    bool enabled = false,
+    String fallbackProviderId = '',
+    String apiKey = '',
+    bool clearKey = false,
+  }) async {
+    try {
+      final response = await _dio.post('/setup/wizard/ai', data: {
+        'provider_id': providerId,
+        'base_url': baseUrl,
+        'model': model,
+        'timeout': timeout,
+        'enabled': enabled,
+        'fallback_provider_id': fallbackProviderId,
+        'api_key': apiKey,
+        'clear_key': clearKey,
+      });
+      return response.statusCode == 200 && response.data['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// «اختبار الاتصال» — بلا أثر جانبي: لا يحفظ ما اختُبر.
+  ///
+  /// تُرجع `{connected: bool, message: String, providerId: String}`؛
+  /// الفشل الشبكي يصل كـ`connected=false` مع رسالة، لا كاستثناء.
+  Future<Map<String, dynamic>> testAiProvider({
+    required String providerId,
+    String baseUrl = '',
+    String model = '',
+    double timeout = 60,
+    String fallbackProviderId = '',
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/setup/wizard/ai/test',
+        data: {
+          'provider_id': providerId,
+          'base_url': baseUrl,
+          'model': model,
+          'timeout': timeout,
+          'enabled': true,
+          'fallback_provider_id': fallbackProviderId,
+        },
+        options: Options(
+          // الفحص قد ينتظر مزوّداً بعيداً بطيئاً؛ مهلة الإرسال الافتراضية
+          // في `_dio` أقصر من أن تحتمل ذلك.
+          receiveTimeout: const Duration(seconds: 40),
+          sendTimeout: const Duration(seconds: 25),
+        ),
+      );
+      final data = response.data is Map
+          ? Map<String, dynamic>.from(response.data as Map)
+          : <String, dynamic>{};
+      final payload = data['data'] is Map
+          ? Map<String, dynamic>.from(data['data'] as Map)
+          : <String, dynamic>{};
+      return {
+        'connected': payload['connected'] == true,
+        'message': '${data['message'] ?? ''}',
+        'providerId': '${payload['provider_id'] ?? providerId}',
+        'errorReason': '${payload['error_reason'] ?? ''}',
+      };
+    } catch (e) {
+      return {
+        'connected': false,
+        'message': 'تعذّر تنفيذ الاختبار. تحقّق من الاتصال ثم أعد المحاولة.',
+        'providerId': providerId,
+        'errorReason': 'transport',
+      };
+    }
+  }
+
+  /// إتمام المعالج وحفظ تخطيطات المخرجات — العلامة تُحفظ على الخادم.
+  Future<bool> completeSetupWizard({
+    String invoiceLayoutId = 'A4',
+    String reportLayoutId = 'A4',
+    List<String> skippedSteps = const [],
+  }) async {
+    try {
+      final response = await _dio.post('/setup/wizard/complete', data: {
+        'invoice_layout_id': invoiceLayoutId,
+        'report_layout_id': reportLayoutId,
+        'skipped_steps': skippedSteps,
+      });
+      return response.statusCode == 200 && response.data['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+/// سبب تعذّر معرفة حالة النظام — يُترجم في الواجهة إلى جملة عربية مفهومة.
+enum SetupProbeFailure {
+  /// تعذّر الوصول إلى الخادم إطلاقاً (لم يبدأ، أو المنفذ مغلق).
+  unreachable,
+
+  /// الخادم يستجيب لكنه ما زال يفتح قاعدته/جداوله.
+  serverStarting,
+
+  /// الخادم حيّ لكنه يرفض الطلبات المتقاربة — ننتظر ونعيد، ليس عطلاً.
+  throttled,
+}
+
+/// نوع رفض `/setup/bootstrap` كما يعلنه الخادم في ترويسة الاستجابة.
+///
+/// نقرأ الرمز لا نصّ الرسالة: النصّ العربي عرضٌ يتغيّر، والرمز تعاقد.
+enum SetupRejection {
+  /// التهيئة تمّت سابقاً — الوجهة: شاشة الدخول.
+  locked,
+
+  /// يوجد مستخدمون نشطون — الوجهة: شاشة الدخول.
+  hasUsers,
+
+  /// اسم المستخدم محجوز — خطأ إدخال: يبقى المستخدم في المعالج.
+  usernameTaken,
+
+  /// النظام لم يكمل تجهيزه بعد — إعادة المحاولة.
+  notReady,
+
+  /// رفض آخر أو تعذّر قراءة الرمز.
+  unknown,
+}
+
+/// استخراج نوع الرفض من خطأ Dio (أو أي خطأ) بلا مطابقة نصوص عربية.
+SetupRejection readSetupRejection(Object error) {
+  final int? code = error is DioException ? error.response?.statusCode : null;
+  if (code != 409) return SetupRejection.unknown;
+  final headers = error is DioException ? error.response?.headers : null;
+  final raw = headers?.value('x-setup-reason')?.trim().toLowerCase() ?? '';
+  switch (raw) {
+    case 'setup_locked':
+      return SetupRejection.locked;
+    case 'has_users':
+      return SetupRejection.hasUsers;
+    case 'username_taken':
+      return SetupRejection.usernameTaken;
+    case 'not_ready':
+      return SetupRejection.notReady;
+  }
+  return SetupRejection.unknown;
+}
+
+/// نتيجة فحص الجاهزية: إمّا بيانات الحالة، أو سبب واضح للفشل.
+class SetupProbe {
+  const SetupProbe({this.data, this.failure});
+
+  /// بيانات `/api/setup/status` عند النجاح.
+  final Map<String, dynamic>? data;
+
+  /// سبب الفشل عند عدم النجاح.
+  final SetupProbeFailure? failure;
+
+  bool get ok => data != null;
+
+  /// النظام جاهز فعلاً (قاعدة البيانات مفتوحة والجداول موجودة).
+  bool get dbReady => data?['db_ready'] == true;
+
+  /// يحتاج معالج البداية (لا مستخدم نشط بعد).
+  bool get needsSetup => data?['needs_setup'] == true;
+
+  /// مرحلة التجهيز 0..3.
+  int get stage {
+    final raw = data?['stage'];
+    final value = raw is int ? raw : int.tryParse('$raw') ?? 0;
+    return value.clamp(0, 3);
+  }
+
+  /// عدد المستخدمين النشطين — يحدّد الوجهة بعد الجاهزية.
+  int get activeUsers {
+    final raw = data?['active_users'];
+    return raw is int ? raw : int.tryParse('$raw') ?? 0;
+  }
+
+  /// سبب داخلي من الخادم (ready / starting / tables / database).
+  String get reason => '${data?['reason'] ?? ''}';
+
+  /// هل انتهى كل شيء؟ (قاعدة جاهزة + تمييز المعالج)
+  bool get ready => ok && dbReady;
+
+  /// هل تأكّد عدّ المستخدمين فعلاً؟
+  ///
+  /// `false` تعني «تعذّر العدّ» لا «صفر مستخدمين». الفرق جوهري: بلا هذا
+  /// الحقل كان أي إخفاق في فحوص الحالة يُقرأ كصفر مستخدمين، فيظهر معالج
+  /// الإعداد الأولي فوق منشأة قائمة فيها مستخدمون وبيانات.
+  bool get usersKnown => data?['users_known'] == true;
+
+  /// التهيئة مقفلة: تمّت سابقاً ولا تتكرّر مطلقاً.
+  bool get locked => data?['locked'] == true;
+
+  /// جرت تهيئة سابقة — أي مستخدم (ولو معطَّلاً) أو بيانات منشأة.
+  bool get configured => data?['configured'] == true;
+
+  /// النظام معدّ ويجب أن يذهب المستخدم إلى شاشة الدخول.
+  ///
+  /// الشرط ليس «يوجد مستخدم» فقط: نظام قُفلت تهيئته، أو فيه مستخدمون
+  /// معطّلون، أو فيه بيانات منشأة، هو نظام عامل — والمعالج فوقه عيب خطير.
+  bool get configuredForLogin =>
+      ok && dbReady && (locked || configured || !usersKnown || activeUsers > 0);
+
+  /// حالة غامضة: القاعدة تعمل لكن لا يمكن الجزم بأن النظام جديد تماماً.
+  ///
+  /// الخيار الآمن هنا هو إتاحة إعادة الفحص أو الانتقال إلى تسجيل الدخول،
+  /// لا فتح معالج يكتب فوق بيانات قائمة.
+  bool get undetermined => ok && dbReady && !needsSetup && !configuredForLogin;
+
+  /// الفشل المؤقت لا يستحق إظهار زر «تعذّر» — نُبطئ ونعيد المحاولة صامتين.
+  ///
+  /// تنبيه: `ok && !dbReady` كان يُعدّ مؤقتاً، فيُعيد الاستطلاع بلا نهاية
+  /// حتى لو عاد الخادم بحالة ثابتة لا تتغيّر. الحالة الثابتة تُعرض الآن
+  /// للمستخدم بخياراتها بدل انتظار أبدي لا ينتهي.
+  bool get transient =>
+      failure == SetupProbeFailure.throttled ||
+      failure == SetupProbeFailure.serverStarting;
 }

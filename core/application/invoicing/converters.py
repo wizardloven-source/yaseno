@@ -183,9 +183,20 @@ def line_to_dto(line: InvoiceLine) -> InvoiceLineDTO:
         tax_breakdown=_safe_breakdown(line.tax_breakdown) if hasattr(line, 'tax_breakdown') else {},
         is_tax_inclusive=getattr(line, 'is_tax_inclusive', False),
         total_with_tax=_safe_decimal(line.total_with_tax) if hasattr(line, 'total_with_tax') else _safe_decimal(line.total),
+
+        # الخصم على مستوى السطر (إضافي غير كاسر)
+        gross=_safe_decimal(line.gross) if hasattr(line, 'gross') else _safe_decimal(line.total),
+        discount_percent=_safe_decimal(getattr(line, 'discount_percent', 0)),
+        discount_amount=_safe_decimal(getattr(line, 'effective_discount', 0)),
         
         # ملاحظات
-        notes=_safe_str(line.notes)
+        notes=_safe_str(line.notes),
+
+        # مرجع السطر (حقل تعريفي) — كان مُغفلاً هنا فيعود `None` في استجابة
+        # PATCH بينما يُخرجه مسار القراءة، فيظنّ العميل أن حفظه ضاع.
+        # نُبقي `None` كما هو بدل `_safe_str` الذي يحوّله إلى "" فيلتبس
+        # «لا مرجع» بـ«مرجع فارغ» عند المقارنة في الشبكة.
+        reference=(_safe_str(getattr(line, 'reference', None)) or None)
     )
 
 
@@ -276,6 +287,9 @@ def dto_to_invoice(dto: InvoiceDTO) -> Dict[str, Any]:
                 'total': float(_safe_decimal(line.total)),
                 'currency': _safe_currency(line.currency),
                 'notes': _safe_str(line.notes),
+                # مرجع السطر: يُخرَج دائماً (ولو فارغاً) ليتطابق مسار القراءة
+                # مع ما يُرجعه PATCH، فلا يبدو للمستخدم أن حفظه ضاع.
+                'reference': _safe_str(getattr(line, 'reference', None)),
                 # ✅ حقول الضرائب للسطر
                 'tax_rate': float(line.tax_rate) if hasattr(line, 'tax_rate') else 0.0,
                 'tax_amount': float(_safe_decimal(line.tax_amount)) if hasattr(line, 'tax_amount') else 0.0,
@@ -369,7 +383,9 @@ def line_to_dict(line: InvoiceLine) -> Dict[str, Any]:
         'tax_breakdown': {k: float(v) for k, v in line.tax_breakdown.items()} if hasattr(line, 'tax_breakdown') else {},
         'is_tax_inclusive': getattr(line, 'is_tax_inclusive', False),
         'total_with_tax': float(_safe_decimal(line.total_with_tax)) if hasattr(line, 'total_with_tax') else float(_safe_decimal(line.total)),
-        'notes': _safe_str(line.notes)
+        'notes': _safe_str(line.notes),
+        # مرجع السطر — تماثل مع invoice_line_to_dto ومسار PATCH.
+        'reference': _safe_str(getattr(line, 'reference', None))
     }
 
 

@@ -14,6 +14,7 @@ Point of Sale (POS) Service - خدمة نقطة البيع
 """
 import json
 import logging
+import re
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
@@ -141,13 +142,54 @@ def _get_or_create_walkin_customer(uow, created_by: str) -> Dict[str, Any]:
 # حساب البنود والتسعير (خادمي)
 # =============================================================================
 
+def _load_unit_factors(uow, lines_data: List[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
+    """يجلب معاملات التحويل للوحدات الفرعية المذكورة في بنود الإيصال.
+
+    يعيد خريطة: unit_id -> {product_id, unit_name, conversion_factor, sale_price}
+    """
+    unit_ids = []
+    for l in lines_data:
+        uid = l.get("unit_id")
+        if uid not in (None, "", 0, "0"):
+            try:
+                unit_ids.append(int(uid))
+            except (TypeError, ValueError):
+                continue
+    if not unit_ids:
+        return {}
+    rows = uow.session.execute(
+        text(
+            "SELECT id, product_id, unit_name, conversion_factor, sale_price "
+            "FROM product_units WHERE id IN :uids AND is_active = true"
+        ),
+        {"uids": tuple(sorted(set(unit_ids)))},
+    ).mappings().all()
+    return {
+        int(r["id"]): {
+            "product_id": str(r["product_id"]),
+            "unit_name": r["unit_name"],
+            "conversion_factor": Decimal(str(r["conversion_factor"] or 1)),
+            "sale_price": (
+                Decimal(str(r["sale_price"]))
+                if r["sale_price"] is not None
+                else None
+            ),
+        }
+        for r in rows
+    }
+
+
 def compute_pos_lines(
     uow,
     lines_data: List[Dict[str, Any]],
     currency: str,
     allow_discount: bool = False,
 ) -> List[Dict[str, Any]]:
-    """حساب بنود الإيصال: السعر، الخصم، الضريبة، التكلفة (FIFO)، والمخزون المتاح"""
+    """حساب بنود الإيصال: السعر، الخصم، الضريبة، التكلفة (FIFO)، والمخزون المتاح
+
+    يدعم الوحدات الفرعية: عند تمرير unit_id يُضرب quantity في معامل التحويل
+    لتُخصم الكمية الصحيحة من المخزون بالوحدة الأساسية، ويُستخدم سعر بيع الوحدة.
+    """
     codes = [str(l.get("product_code") or l.get("product_id")) for l in lines_data]
     products = uow.session.execute(
         text(
@@ -158,17 +200,59 @@ def compute_pos_lines(
     ).mappings().all()
     prod_map = {str(p["code"]): p for p in products}
 
+    # البند قد يصل مُعرَّفاً بـ product_id (UUID) بدل الكود، فنبحث عن الكود الحقيقي
+    _UUID_RE = re.compile(
+        r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+        r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    )
+    missing = {c for c in codes if c not in prod_map and _UUID_RE.match(c)}
+    if missing:
+        rows = uow.session.execute(
+            text(
+                "SELECT id, code, name, unit_price, tax_rate, stock_quantity "
+                "FROM products WHERE id IN :ids AND is_active = true"
+            ),
+            {"ids": tuple(missing)},
+        ).mappings().all()
+        id_to_code = {str(r["id"]): str(r["code"]) for r in rows}
+        for r in rows:
+            prod_map.setdefault(str(r["code"]), r)
+    else:
+        id_to_code = {}
+    units_map = _load_unit_factors(uow, lines_data)
+
     stock_service, valuation_service = _load_stock_service(uow)
     result = []
 
     for l in lines_data:
         code = str(l.get("product_code") or l.get("product_id"))
-        p = prod_map.get(code)
+        p = prod_map.get(code) or prod_map.get(id_to_code.get(code, ""))
         if not p:
             raise ValueError(f"المنتج {code} غير موجود أو غير نشط")
+        code = str(p["code"])
 
-        qty = Decimal(str(l.get("quantity", 0)))
-        unit_price = Decimal(str(p["unit_price"] or 0))
+        # معامل التحويل وسعر الوحدة الفرعية (إن حُددت)
+        entered_qty = Decimal(str(l.get("quantity", 0)))
+        factor = Decimal("1")
+        unit_name: Optional[str] = None
+        unit_price_override: Optional[Decimal] = None
+        unit_id_raw = l.get("unit_id")
+        if unit_id_raw not in (None, "", 0, "0"):
+            try:
+                unit = units_map.get(int(unit_id_raw))
+            except (TypeError, ValueError):
+                unit = None
+            if unit and unit["product_id"] == str(p["id"]):
+                factor = unit["conversion_factor"] or Decimal("1")
+                unit_name = unit["unit_name"]
+                unit_price_override = unit["sale_price"]
+
+        # الكمية بالوحدة الأساسية = الكمية المُدخلة × معامل التحويل
+        qty = entered_qty * factor
+        if unit_price_override is not None:
+            unit_price = unit_price_override / factor if factor > 0 else unit_price_override
+        else:
+            unit_price = Decimal(str(p["unit_price"] or 0))
         gross = qty * unit_price
 
         disc_amount = Decimal(str(l.get("discount_amount", 0) or 0))
@@ -207,6 +291,11 @@ def compute_pos_lines(
             "unit_cost": float(unit_cost),
             "cogs_amount": float(unit_cost * qty),
             "on_hand": float(on_hand),
+            # بيانات الوحدة الفرعية (للعرض في الفاتورة والمرتجعات)
+            "unit_id": int(unit_id_raw) if unit_name and str(unit_id_raw).isdigit() else None,
+            "unit_name": unit_name,
+            "conversion_factor": float(factor),
+            "entered_quantity": float(entered_qty),
         })
 
     return result
@@ -483,8 +572,8 @@ def create_pos_receipt(
         ).scalar_one_or_none()
         if not fund:
             raise ValueError("الصندوق غير موجود أو غير نشط")
-        old_bal = float(fund.balance or 0)
-        new_bal = old_bal + float(cash_tendered)
+        old_bal = Decimal(str(fund.balance or 0))
+        new_bal = old_bal + Decimal(str(cash_tendered))
         new_ver = fund.version + 1
         res = uow.session.execute(
             update(FundModel)
@@ -497,7 +586,7 @@ def create_pos_receipt(
             id=uuid4(),
             fund_id=fund.id,
             movement_type="deposit",
-            amount=float(cash_tendered),
+            amount=Decimal(str(cash_tendered)),
             currency=fund.currency,
             balance_before=old_bal,
             balance_after=new_bal,
@@ -732,8 +821,8 @@ def reverse_pos_receipt(
             .with_for_update()
         ).scalar_one_or_none()
         if fund:
-            old_bal = float(fund.balance or 0)
-            new_bal = old_bal - float(total_refund)
+            old_bal = Decimal(str(fund.balance or 0))
+            new_bal = old_bal - Decimal(str(total_refund))
             new_ver = fund.version + 1
             res = uow.session.execute(
                 update(FundModel)
@@ -746,7 +835,7 @@ def reverse_pos_receipt(
                 id=uuid4(),
                 fund_id=fund.id,
                 movement_type="withdraw",
-                amount=float(total_refund),
+                amount=Decimal(str(total_refund)),
                 currency=fund.currency,
                 balance_before=old_bal,
                 balance_after=new_bal,
@@ -757,7 +846,7 @@ def reverse_pos_receipt(
             ))
 
     # إلغاء الفاتورة عند الاسترداد الكامل
-    if is_void or (abs(float(r["total_amount"]) - float(total_refund)) < 0.01 and r["invoice_id"]):
+    if is_void or (abs(Decimal(str(r["total_amount"])) - Decimal(str(total_refund))) < Decimal("0.01") and r["invoice_id"]):
         uow.session.execute(
             text("UPDATE invoices SET status = 'cancelled' WHERE id = :iid AND status = 'posted'"),
             {"iid": r["invoice_id"]},

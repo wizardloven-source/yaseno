@@ -34,6 +34,16 @@ dist/
 downloads/
 eggs/
 .eggs/
+
+# Embedded Python runtime built by tools/build_runtime.py (~123 MB, 5000+ files).
+# It is a build artifact reproduced from requirements.txt, never source.
+runtime/
+# Staging area for the commercial installer (Inno Setup output + payload).
+installer/dist/
+installer/payload/
+# Downloaded interpreter/redistributable/cache archives.
+.cache/
+*.part
 # Anchored to the repo root on purpose. The unanchored "lib/" (a Python
 # packaging convention) also matched frontend/lib/, so ANY new Dart source
 # file added there was silently ignored by git: it never showed up in
@@ -84,4 +94,19 @@ credentials.json
 .Trashes
 ehthumbs.db
 Thumbs.db
-```
+
+# ------------------------------------------------------------------
+# Runtime customer data -- MUST NEVER be committed or updated.
+# The updater engine (core/services/updater_service.py) replaces app
+# files only and hard-blocks every path below (see core/paths.py).
+# ------------------------------------------------------------------
+data/
+data/backups/
+data/attachments/
+data/logs/
+data/updates/
+backups/
+attachments/
+logs/
+installed_version.json
+local_settings.json

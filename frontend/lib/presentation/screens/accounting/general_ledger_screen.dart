@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:go_router/go_router.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:ya_seen_erp_flutter/services/api_service.dart';
+import 'package:ya_seen_erp_flutter/services/excel_export_service.dart';
+import '../../../services/print_dispatch.dart';
 import 'package:intl/intl.dart';
 import 'package:decimal/decimal.dart';
 import '../../../utils/error_utils.dart';
@@ -12,6 +17,8 @@ import '../../../theme/app_text_styles.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../../presentation/widgets/app_table.dart';
 
 class GeneralLedgerScreen extends StatefulWidget {
   const GeneralLedgerScreen({super.key});
@@ -32,7 +39,7 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
   Decimal _runningBalance = Decimal.zero;
   Decimal _totalDebit = Decimal.zero;
   Decimal _totalCredit = Decimal.zero;
-  String _currencySymbol = 'د.ع';
+  String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
 
   @override
   void initState() {
@@ -46,7 +53,7 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
       final res = await _api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? 'د.ع');
+        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
       }
     } catch (e, s) {
       await ErrorLogger.log('gl_base_currency', e, s);
@@ -63,7 +70,7 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
     } catch (e, s) {
       await ErrorLogger.log('gl_load_accounts', e, s);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger));
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -118,6 +125,140 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
     }
   }
 
+  /// طباعة كشف الحساب كملف PDF عربي (RTL) بمقاس A4
+  Future<void> _printStatement() async {
+    if (_statementItems.isEmpty) {
+      AppToast.info(context, 'لا توجد بيانات للطباعة - اختر حسابًا وحدد الفترة');
+      return;
+    }
+
+    final account = _accounts.firstWhere(
+      (a) => (a['code'] ?? '').toString() == _selectedAccountCode,
+      orElse: () => <String, dynamic>{},
+    );
+    final accountLabel =
+        '${account['code'] ?? _selectedAccountCode ?? ''} - ${account['name'] ?? ''}';
+    final dateFormat = DateFormat('yyyy-MM-dd');
+
+    try {
+      final doc = pw.Document();
+      // الأصول المتاحة هي Cairo؛ NotoNaskhArabic غير مضمَّن في الحزمة.
+      final fontData = await rootBundle
+          .load('assets/fonts/Cairo-Regular.ttf')
+          .catchError((_) => rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
+      final ttf = pw.Font.ttf(fontData.buffer.asByteData());
+      final boldData = await rootBundle
+          .load('assets/fonts/Cairo-Bold.ttf')
+          .catchError((_) => fontData);
+      final ttfBold = pw.Font.ttf(boldData.buffer.asByteData());
+
+      final headerStyle = pw.TextStyle(
+        font: ttf,
+        fontWeight: pw.FontWeight.bold,
+        fontSize: 10,
+      );
+      final cellStyle = pw.TextStyle(font: ttf, fontSize: 9);
+      final titleStyle = pw.TextStyle(
+        font: ttfBold,
+        fontWeight: pw.FontWeight.bold,
+        fontSize: 16,
+      );
+
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          textDirection: pw.TextDirection.rtl,
+          margin: const pw.EdgeInsets.all(24),
+          build: (ctx) => [
+            pw.Center(
+              child: pw.Text('دفتر الأستاذ العام - كشف حساب', style: titleStyle),
+            ),
+            pw.SizedBox(height: 4),
+            pw.Center(
+              child: pw.Text('الحساب: $accountLabel', style: cellStyle),
+            ),
+            pw.Center(
+              child: pw.Text(
+                'الفترة: ${dateFormat.format(_startDate)} — ${dateFormat.format(_endDate)}',
+                style: cellStyle,
+              ),
+            ),
+            pw.SizedBox(height: 12),
+            pw.TableHelper.fromTextArray(
+              border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+              headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
+              headerStyle: headerStyle,
+              cellStyle: cellStyle,
+              headerHeight: 24,
+              cellHeight: 22,
+              cellAlignments: {
+                0: pw.Alignment.center,
+                1: pw.Alignment.centerRight,
+                2: pw.Alignment.center,
+                3: pw.Alignment.center,
+                4: pw.Alignment.center,
+              },
+              headers: const ['التاريخ', 'البيان', 'مدين', 'دائن', 'الرصيد'],
+              data: _statementItems.map((item) {
+                final debit = parseMoney(item['debit']) ?? Decimal.zero;
+                final credit = parseMoney(item['credit']) ?? Decimal.zero;
+                final balance = parseMoney(item['balance']) ?? Decimal.zero;
+                return <String>[
+                  item['date']?.toString() ?? '',
+                  item['description']?.toString() ?? '',
+                  debit > Decimal.zero
+                      ? formatMoneyCurrency(debit, currency: _currencySymbol)
+                      : '-',
+                  credit > Decimal.zero
+                      ? formatMoneyCurrency(credit, currency: _currencySymbol)
+                      : '-',
+                  balance.toStringAsFixed(2),
+                ];
+              }).toList(),
+            ),
+            pw.SizedBox(height: 10),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  'إجمالي المدين: ${formatMoneyCurrency(_totalDebit, currency: _currencySymbol)}',
+                  style: headerStyle,
+                ),
+                pw.Text(
+                  'إجمالي الدائن: ${formatMoneyCurrency(_totalCredit, currency: _currencySymbol)}',
+                  style: headerStyle,
+                ),
+                pw.Text(
+                  'الرصيد النهائي: ${_runningBalance.toStringAsFixed(2)}',
+                  style: headerStyle,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      final bytes = await doc.save();
+      Map<String, dynamic> settings = const {};
+      try {
+        settings = await _api.getSettings();
+      } catch (_) {
+        // تجاهل: نطبع بحوار النظام إن تعذّر قراءة الإعدادات.
+      }
+      final name = 'general-ledger-${_startDate.toIso8601String().substring(0, 10)}'
+          '-${_endDate.toIso8601String().substring(0, 10)}';
+      await PrintDispatch.send(
+        bytes: bytes,
+        documentName: name,
+        preferredPrinter: PrintDispatch.preferredFrom(settings),
+      );
+    } catch (e, s) {
+      await ErrorLogger.log('gl_print_statement', e, s);
+      if (!mounted) return;
+      AppToast.error(context, 'تعذرت طباعة الكشف: ${ErrorUtils.sanitize(e)}');
+    }
+  }
+
   Future<void> _pickDate({required bool isStart}) async {
     final picked = await showDatePicker(
       context: context,
@@ -141,12 +282,96 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
     context.go('/journal-entries/$entryId');
   }
 
+  // ===========================================================================
+  // تصدير Excel
+  // ===========================================================================
+
+  bool _isExporting = false;
+
+  Future<void> _exportExcel() async {
+    if (_statementItems.isEmpty) {
+      AppToast.warning(context, 'لا توجد بيانات للتصدير — اختر حسابًا وحدد الفترة');
+      return;
+    }
+
+    setState(() => _isExporting = true);
+    try {
+      final account = _accounts.firstWhere(
+        (a) => (a['code'] ?? '').toString() == _selectedAccountCode,
+        orElse: () => <String, dynamic>{},
+      );
+      final accountLabel =
+          '${account['code'] ?? _selectedAccountCode ?? ''} - ${account['name'] ?? ''}';
+
+      final rows = _statementItems.map<List<dynamic>>((item) {
+        final date = item['date'] ?? item['entry_date'];
+        String dateText = '';
+        if (date != null) {
+          final parsed = DateTime.tryParse(date.toString());
+          dateText = parsed == null
+              ? date.toString()
+              : DateFormat('yyyy-MM-dd').format(parsed);
+        }
+        return [
+          dateText,
+          '${item['description'] ?? item['narration'] ?? ''}',
+          '${item['reference'] ?? item['entry_number'] ?? ''}',
+          (parseMoney(item['debit']) ?? Decimal.zero).toDouble(),
+          (parseMoney(item['credit']) ?? Decimal.zero).toDouble(),
+          (parseMoney(item['balance']) ?? Decimal.zero).toDouble(),
+        ];
+      }).toList();
+
+      final path = await ExcelExportService.instance.exportReport(
+        type: ExcelReportType.generalLedger,
+        headers: const ['التاريخ', 'البيان', 'المستند', 'مدين', 'دائن', 'الرصيد'],
+        rows: rows,
+        moneyColumns: const {3, 4, 5},
+        subtitle:
+            '$accountLabel | من ${DateFormat('yyyy-MM-dd').format(_startDate)} إلى ${DateFormat('yyyy-MM-dd').format(_endDate)}',
+        fileNamePrefix: 'general_ledger_${_selectedAccountCode ?? ''}',
+        summary: {
+          'إجمالي مدين': _totalDebit.toString(),
+          'إجمالي دائن': _totalCredit.toString(),
+          'الرصيد الختامي': _runningBalance.toString(),
+        },
+      );
+
+      if (!mounted) return;
+      AppToast.success(context, '✅ تم تصدير دفتر الأستاذ\n$path');
+    } catch (e, s) {
+      await ErrorLogger.log('gl_export_excel', e, s);
+      if (!mounted) return;
+      AppToast.error(context, '❌ فشل التصدير: ${ErrorUtils.sanitize(e)}');
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('دفتر الأستاذ العام'),
         centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'تصدير إلى Excel',
+            icon: _isExporting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.file_download_outlined),
+            onPressed: _isExporting ? null : _exportExcel,
+          ),
+          IconButton(
+            tooltip: 'طباعة كشف الحساب (PDF)',
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            onPressed: _isLoading ? null : _printStatement,
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -165,7 +390,7 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
             child: Column(
               children: [
                 DropdownButtonFormField<String>(
-                  value: _selectedAccountCode,
+                  initialValue: _selectedAccountCode,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'اختر الحساب',
@@ -219,7 +444,8 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
                         : SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: SingleChildScrollView(
-                              child: DataTable(
+                              child: AppTableSurface(
+child: DataTable(
                                 columnSpacing: 16,
                                 columns: const [
                                   DataColumn(label: Text('التاريخ')),
@@ -264,6 +490,7 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
                                   ]);
                                 }).toList(),
                               ),
+),
                             ),
                           ),
                   ),
@@ -273,30 +500,67 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        Column(
-                          children: [
-                            const Text('إجمالي المدين', style: AppTextStyles.statLabel),
-                            Text(_totalDebit.toStringAsFixed(2),
-                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.success)),
-                          ],
+                        Expanded(
+                          child: Column(
+                            children: [
+                              const Text('إجمالي المدين',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.statLabel),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(_totalDebit.toStringAsFixed(2),
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.success)),
+                              ),
+                            ],
+                          ),
                         ),
-                        Column(
-                          children: [
-                            const Text('إجمالي الدائن', style: AppTextStyles.statLabel),
-                            Text(_totalCredit.toStringAsFixed(2),
-                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.danger)),
-                          ],
+                        const SizedBox(width: AppDimens.s2),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              const Text('إجمالي الدائن',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.statLabel),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(_totalCredit.toStringAsFixed(2),
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.danger)),
+                              ),
+                            ],
+                          ),
                         ),
-                        Column(
-                          children: [
-                            const Text('الرصيد النهائي', style: AppTextStyles.statLabel),
-                            Text(_runningBalance.toStringAsFixed(2),
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: _runningBalance >= Decimal.zero ? AppColors.success : AppColors.danger,
-                                )),
-                          ],
+                        const SizedBox(width: AppDimens.s2),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              const Text('الرصيد النهائي',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.statLabel),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(_runningBalance.toStringAsFixed(2),
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: _runningBalance >= Decimal.zero
+                                          ? AppColors.success
+                                          : AppColors.danger,
+                                    )),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),

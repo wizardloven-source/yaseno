@@ -30,6 +30,8 @@ class PosReceiptLineRequest(BaseModel):
     discount_percent: Decimal = Field(default=Decimal("0"), ge=0, le=100)
     discount_amount: Decimal = Field(default=Decimal("0"), ge=0)
     notes: Optional[str] = None
+    # الوحدة الفرعية (علبة/كرتونة...) — عند تحديدها تُضرب الكمية بمعامل التحويل
+    unit_id: Optional[int] = None
 
 
 class CreatePosReceiptRequest(BaseModel):

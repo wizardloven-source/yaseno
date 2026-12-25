@@ -5,6 +5,7 @@ import '../../../utils/money_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
 
 /// M3.5 — Work-Order board. Lists work orders (from `/api/manufacturing/work-orders`)
 /// with a status filter and lifecycle actions (release / start / complete / cancel).
@@ -62,14 +63,11 @@ class _WorkOrderBoardScreenState extends State<WorkOrderBoardScreen> {
         await _api.post('manufacturing/work-orders/$wo/$verb');
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم تنفيذ: $verb على $wo')),
-      );
+      AppToast.info(context, 'تم تنفيذ: $verb على $wo');
       await _load();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      AppToast.success(context, ErrorUtils.sanitize(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -133,7 +131,7 @@ class _WorkOrderBoardScreenState extends State<WorkOrderBoardScreen> {
               PopupMenuItem(value: 'completed', child: Text('مكتمل')),
             ],
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
       body: _busy ? const LoadingState() : _buildBody(),

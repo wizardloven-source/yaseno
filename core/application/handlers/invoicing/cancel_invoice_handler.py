@@ -7,7 +7,7 @@ Cancel Invoice Handler - إلغاء فاتورة
 import logging
 from uuid import UUID
 
-from core.domain.invoicing.value_objects import InvoiceId
+from core.domain.invoicing.value_objects import InvoiceId, InvoiceStatus
 from core.domain.invoicing.exceptions import InvoiceNotFoundError, CannotCancelPostedInvoiceError
 from core.domain.accounting.interfaces import IUnitOfWork
 from core.domain.accounting.services import PostingEngine
@@ -42,7 +42,11 @@ class CancelInvoiceHandler(BaseHandler[CancelInvoiceCommand, InvoiceDTO]):
                 raise CannotCancelPostedInvoiceError(command.invoice_id, "لا يمكن إلغاء فاتورة مرحلة")
             
             # إلغاء الفاتورة
-            invoice.status = "cancelled"
+            # NOTE: the domain entity types `status` as InvoiceStatus, and the
+            # repository persists it via `invoice.status.value`. Assigning the
+            # raw string here made every cancel fail with
+            # AttributeError: 'str' object has no attribute 'value'.
+            invoice.status = InvoiceStatus.CANCELLED
             invoice_repo.save(invoice)
             self._commit()
             

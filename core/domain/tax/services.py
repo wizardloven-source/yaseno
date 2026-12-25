@@ -7,7 +7,7 @@ Tax Services - خدمات الضرائب
 ✅ يدعم: TaxReportService (تقارير الضرائب)
 """
 
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Optional, Dict, Any, Tuple
 from datetime import date, datetime, timedelta
 from dataclasses import dataclass
@@ -180,6 +180,8 @@ class TaxEngine:
         calc_type = TaxCalculationType.EXCLUSIVE
 
         for rule in rules:
+            if rule.is_compound:
+                continue
             if context and rule.is_exempt_for(context):
                 continue
 
@@ -207,10 +209,18 @@ class TaxEngine:
                 breakdown[f"{rule.code}_compound"] = tax
                 applied_rules.append(rule)
 
+        is_inclusive = (calc_type == TaxCalculationType.INCLUSIVE) or (context and context.is_tax_inclusive)
+        if is_inclusive:
+            taxable_amount = amount - total_tax
+            total_amount = amount
+        else:
+            taxable_amount = amount
+            total_amount = amount + total_tax
+
         return TaxCalculationResult(
-            taxable_amount=amount,
+            taxable_amount=taxable_amount,
             tax_amount=total_tax,
-            total_amount=amount + total_tax,
+            total_amount=total_amount,
             breakdown=breakdown,
             applied_rules=applied_rules,
             calculation_type=calc_type
@@ -271,12 +281,20 @@ class TaxEngine:
 
             all_rules.extend(result.applied_rules)
 
+        seen_rule_ids = set()
+        unique_rules = []
+        for r in all_rules:
+            rid = getattr(r, 'id', None) or getattr(r, 'code', None)
+            if rid not in seen_rule_ids:
+                seen_rule_ids.add(rid)
+                unique_rules.append(r)
+
         return TaxCalculationResult(
             taxable_amount=total_taxable,
             tax_amount=total_tax,
             total_amount=total_amount,
             breakdown=breakdown,
-            applied_rules=list(set(all_rules)),
+            applied_rules=unique_rules,
             calculation_type=TaxCalculationType.EXCLUSIVE
         )
 
@@ -558,7 +576,7 @@ class TaxCalculator:
         """
         if rate == 0:
             return Decimal('0')
-        return amount * (rate / (Decimal('100') + rate))
+        return (amount * (rate / (Decimal('100') + rate))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
     def calculate_exclusive(self, amount: Decimal, rate: Decimal) -> Decimal:
         """
@@ -567,12 +585,11 @@ class TaxCalculator:
         المبلغ غير شامل الضريبة = المبلغ الأساسي
         الضريبة = المبلغ الأساسي * (النسبة / 100)
         """
-        return amount * (rate / Decimal('100'))
+        return (amount * (rate / Decimal('100'))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
     def calculate_total_inclusive(self, amount: Decimal, rate: Decimal) -> Decimal:
-        """حساب المبلغ شامل الضريبة"""
-        tax = self.calculate_inclusive(amount, rate)
-        return amount + tax
+        """حساب المبلغ شامل الضريبة - المبلغ معطى شاملاً بالفعل"""
+        return amount
 
     def calculate_total_exclusive(self, amount: Decimal, rate: Decimal) -> Decimal:
         """حساب المبلغ شامل الضريبة من مبلغ غير شامل"""

@@ -255,13 +255,20 @@ class _CustomerBalanceDialogState extends State<CustomerBalanceDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('الرصيد الحالي', style: AppTextStyles.bodySmall),
-            Text(
-              formatMoney(balance),
-              style: AppTextStyles.titleMedium.copyWith(
-                color: isDebit ? AppColors.danger : AppColors.success,
+            const Expanded(
+              child: Text('الرصيد الحالي', style: AppTextStyles.bodySmall),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                formatMoney(balance),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: AppTextStyles.titleMedium.copyWith(
+                  color: isDebit ? AppColors.danger : AppColors.success,
+                ),
               ),
             ),
           ],
@@ -271,10 +278,25 @@ class _CustomerBalanceDialogState extends State<CustomerBalanceDialog> {
         const SizedBox(height: 8),
         if (items.isNotEmpty) ...[
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('إجمالي مدين: ${formatMoney(totalDebit)}', style: AppTextStyles.bodySmall),
-              Text('إجمالي دائن: ${formatMoney(totalCredit)}', style: AppTextStyles.bodySmall),
+              Expanded(
+                child: Text(
+                  'إجمالي مدين: ${formatMoney(totalDebit)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.bodySmall,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'إجمالي دائن: ${formatMoney(totalCredit)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: AppTextStyles.bodySmall,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 10),

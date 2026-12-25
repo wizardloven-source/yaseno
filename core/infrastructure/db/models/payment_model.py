@@ -38,7 +38,12 @@ class PaymentModel(Base):
 
     # ========== نوع العملية وطريقة الدفع ==========
     payment_type: Mapped[str] = mapped_column(
-        Enum('receive', 'pay', 'transfer', name='payment_type_enum'),
+        # ⚠️ كان اسم النوع مطابقاً لاسم نوع جدول invoices.payment_type
+        # بقيم مختلفة، فيفشل إنشاء أحد الجدولين على قاعدة جديدة تماماً لأن
+        # PostgreSQL يمنع نوعين بنفس الاسم بقيم مختلفة. الاسم الآن مستقل،
+        # والقيم نفسها بلا تغيير (آمن للقواعد القائمة: اسم النوع لا يُستخدم
+        # في أي استعلام، ونوع العمود في القاعدة القائمة يبقى كما هو).
+        Enum('receive', 'pay', 'transfer', name='payment_entry_type_enum'),
         nullable=False,
         index=True,
     )

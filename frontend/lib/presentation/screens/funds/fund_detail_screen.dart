@@ -11,6 +11,7 @@ import '../../../utils/currency_helper.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../../presentation/widgets/app_table.dart';
 
 class FundDetailScreen extends StatefulWidget {
   final String fundId;
@@ -197,7 +198,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
               else
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: DataTable(
+                  child: AppTableSurface(
+child: DataTable(
                     columnSpacing: 16,
                     columns: const [
                       DataColumn(label: Text('التاريخ')),
@@ -232,6 +234,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                       ]);
                     }).toList(),
                   ),
+),
                 ),
             ],
           ),
@@ -297,7 +300,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
               ),
               child: Column(
                 children: [
-                  Text('الرصيد الحالي', style: AppTextStyles.bodyMedium),
+                  const Text('الرصيد الحالي', style: AppTextStyles.bodyMedium),
                   const SizedBox(height: 4),
                   Text(
                     balance != null ? '${balance.toStringAsFixed(2)} $currency' : '—',
@@ -352,7 +355,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: color),
       ),

@@ -7,12 +7,11 @@ from pydantic import BaseModel, Field
 
 from api_routers.shared import bootstrap, logger, ApiResponse, CreateFundRequest, FundTransactionRequest, get_current_user
 from api_routers.shared.dependencies import filter_fields
+from api_routers.shared.deletion_guard import check_deletion_guard
 # مطلوب لـrequire_permission المستخدَم في حرّاسات المسارات.
 # بدونه يفشل استيراد الوحدة بـNameError ولا يقلع التطبيق أصلاً.
 from api_routers.shared.auth_deps import require_permission
 from core.application.security.authorization import get_current_user_context
-# مطلوب لـrequire_permission المستخدَم في حرّاسات المسارات.
-# بدونه يفشل استيراد الوحدة بـNameError ولا يقلع التطبيق أصلاً.
 
 router = APIRouter(prefix="", tags=["funds"])
 
@@ -330,9 +329,18 @@ async def delete_fund(fund_id: str, current_user: dict = Depends(get_current_use
         from core.domain.funds.value_objects import FundId
         with bootstrap.uow() as uow:
             repo = uow.funds
+            fund = repo.get_by_id(FundId.from_string(fund_id))
+            if not fund:
+                return ApiResponse(success=False, message="الصندوق غير موجود")
+
+            # حماية من الحذف العشوائي
+            check_deletion_guard(uow, "fund", fund_id)
+
             repo.delete(FundId.from_string(fund_id))
             uow.commit()
             return ApiResponse(success=True, message="تم حذف الصندوق بنجاح")
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error deleting fund: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])

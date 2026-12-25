@@ -35,6 +35,18 @@ class InvoiceLine:
     unit_price: Money
     notes: str = ""
     line_id: str = field(default_factory=lambda: str(uuid.uuid4())[:8])
+
+    # مرجع السطر (رقم أمر شراء، رقم بوليصة، رمز مستودع...) — بيان إداري
+    # لا أثر مالي له، يُعدَّل حتى على السطر المرحَّل ويُسجَّل في سجل التدقيق.
+    # موضوع في النهاية عمداً: كل الحقول الإضافية بعد line_id تحمل قيماً
+    # افتراضية، فلا تتأثر الاستدعاءات الموضعية القائمة.
+    reference: Optional[str] = None
+    
+    # ─── الخصم على مستوى السطر ─────────────────────────────────
+    # discount_amount هو المصدر الوحيد المؤثر محاسبياً؛ discount_percent
+    # مجرد مساعدة إدخال (يُعاد اشتقاق المبلغ منه عند التعديل).
+    discount_percent: Decimal = Decimal('0')
+    discount_amount: Money = field(default_factory=lambda: Money.zero())
     
     # ✅ حقول الضريبة لكل سطر
     tax_rate: Decimal = Decimal('0')
@@ -46,9 +58,28 @@ class InvoiceLine:
     _revenue_account: Optional[AccountCode] = None
     
     @property
-    def total(self) -> Money:
-        """الإجمالي = الكمية × سعر الوحدة"""
+    def gross(self) -> Money:
+        """الإجمالي قبل الخصم = الكمية × سعر الوحدة"""
         return Money(self.quantity * self.unit_price.amount, self.unit_price.currency)
+
+    @property
+    def effective_discount(self) -> Money:
+        """الخصم الفعلي بحدوده الصحيحة (لا يقل عن صفر ولا يتجاوز الإجمالي)"""
+        raw = self.discount_amount.amount
+        if raw <= 0:
+            return Money.zero(self.currency)
+        gross = self.gross.amount
+        return Money(raw if raw < gross else gross, self.currency)
+
+    @property
+    def total(self) -> Money:
+        """
+        صافي السطر = (الكمية × سعر الوحدة) − الخصم.
+
+        مصدر الحقيقة الوحيد لصافي السطر في النظام بأكمله؛ لا يجوز لأي طبقة
+        (API أو واجهة) إعادة اشتقاق الصافي بصيغة مختلفة.
+        """
+        return Money(self.gross.amount - self.effective_discount.amount, self.unit_price.currency)
     
     @property
     def total_with_tax(self) -> Money:
@@ -122,6 +153,9 @@ class InvoiceLine:
             'product_name': self.product_name,
             'quantity': float(self.quantity),
             'unit_price': float(self.unit_price.amount),
+            'gross': float(self.gross.amount),
+            'discount_percent': float(self.discount_percent),
+            'discount_amount': float(self.effective_discount.amount),
             'currency': self.currency,
             'total': float(self.total.amount),
             'tax_rate': float(self.tax_rate),
@@ -129,7 +163,8 @@ class InvoiceLine:
             'tax_breakdown': {k: float(v) for k, v in self.tax_breakdown.items()},
             'is_tax_inclusive': self.is_tax_inclusive,
             'total_with_tax': float(self.total_with_tax.amount),
-            'notes': self.notes
+            'notes': self.notes,
+            'reference': self.reference,
         }
 
 
@@ -350,21 +385,98 @@ class Invoice:
             raise CannotModifyPostedInvoiceError(str(self.id))
         self.lines.clear()
     
-    def update_line(self, line_id: str, quantity: Decimal, unit_price: Money, notes: str = "") -> None:
+    def update_line(
+        self,
+        line_id: str,
+        quantity: Decimal,
+        unit_price: Money,
+        notes: str = "",
+        discount_percent: Optional[Decimal] = None,
+        discount_amount: Optional[Money] = None,
+        product_name: Optional[str] = None,
+        reference: Optional[str] = None,
+        allow_posted: bool = False,
+    ) -> Dict[str, Any]:
         """
-        تحديث سطر موجود
+        تحديث سطر موجود (ورقة المبيعات السريعة).
+
+        - المبلغ والخصم والكمية: أثر مالي يُعاد احتسابه من مصدر واحد.
+        - اسم الصنف والمرجع: تعديل تعريفي فقط، بلا أي قيد عكسي.
+
+        Args:
+            allow_posted: بوابة صريحة للسماح بالتعديل على فاتورة مرحّلة.
+                الافتراضي False (رفض)، فلا يتغيّر سلوك أي مستدعٍ قائم.
+                حين تُفتح، يكون الأثر المالي مسؤولية طبقة التطبيق التي
+                تُنشئ قيد التسوية ذرّياً مع هذا التعديل.
+
+        Returns:
+            Dict[str, Any]: {'field': {'old': ..., 'new': ...}} للحقول المتغيّرة
+            فقط، لتُكتب في سجل التدقيق (Audit Log).
         """
-        if self.is_posted:
+        if self.is_posted and not allow_posted:
             from .exceptions import CannotModifyPostedInvoiceError
             raise CannotModifyPostedInvoiceError(str(self.id))
-        
+
         for line in self.lines:
             if line.line_id == line_id:
+                # لا تُخلط العملات أبداً: سعر بعملة أخرى يُفسد توازن القيد.
+                if unit_price.currency != line.currency:
+                    raise ValueError(
+                        f"لا يمكن تغيير عملة السطر: العملة الحالية «{line.currency}»"
+                    )
+
+                old = {
+                    'quantity': float(line.quantity),
+                    'unit_price': float(line.unit_price.amount),
+                    'notes': line.notes,
+                    'product_name': line.product_name,
+                    'reference': line.reference,
+                    'discount_amount': float(line.effective_discount.amount),
+                    'line_total': float(line.total.amount),
+                }
+
                 line.quantity = quantity
                 line.unit_price = unit_price
                 line.notes = notes
-                return
-        
+                if product_name is not None and product_name.strip():
+                    line.product_name = product_name.strip()
+                if reference is not None:
+                    line.reference = reference.strip() or None
+
+                # الخصم: المبلغ الصريح له الأولوية، وإلا تُشتق النسبة
+                if discount_amount is not None:
+                    line.discount_amount = discount_amount
+                    gross = line.gross.amount
+                    if gross > 0:
+                        line.discount_percent = (
+                            discount_amount.amount / gross * Decimal('100')
+                        ).quantize(Decimal('0.0001'))
+                    else:
+                        line.discount_percent = Decimal('0')
+                elif discount_percent is not None:
+                    line.discount_percent = discount_percent
+                    line.discount_amount = Money(
+                        (line.gross.amount * discount_percent / Decimal('100'))
+                        .quantize(Decimal('0.01')),
+                        line.currency,
+                    )
+
+                now = {
+                    'quantity': float(line.quantity),
+                    'unit_price': float(line.unit_price.amount),
+                    'notes': line.notes,
+                    'product_name': line.product_name,
+                    'reference': line.reference,
+                    'discount_amount': float(line.effective_discount.amount),
+                    'line_total': float(line.total.amount),
+                }
+
+                return {
+                    k: {'old': old[k], 'new': now[k]}
+                    for k in old
+                    if old[k] != now[k]
+                }
+
         raise ValueError(f"Line {line_id} not found")
     
     # =========================================================================

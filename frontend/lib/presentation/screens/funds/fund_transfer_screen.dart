@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:decimal/decimal.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_dimensions.dart';
 import '../../providers/funds_provider.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_toast.dart';
 import '../../../utils/error_utils.dart';
 
 class FundTransferScreen extends StatefulWidget {
@@ -105,7 +107,7 @@ class _FundTransferScreenState extends State<FundTransferScreen> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<Map<String, dynamic>>(
-              value: _fromFund,
+              initialValue: _fromFund,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.account_balance_wallet),
@@ -178,7 +180,7 @@ class _FundTransferScreenState extends State<FundTransferScreen> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<Map<String, dynamic>>(
-              value: _toFund,
+              initialValue: _toFund,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.account_balance_wallet),
@@ -325,30 +327,48 @@ class _FundTransferScreenState extends State<FundTransferScreen> {
             ),
             const SizedBox(height: 8),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('من'),
-                Text(_fromFund!['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(width: AppDimens.s2),
+                Expanded(
+                  child: Text(_fromFund!['name'] ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                ),
               ],
             ),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('إلى'),
-                Text(_toFund!['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(width: AppDimens.s2),
+                Expanded(
+                  child: Text(_toFund!['name'] ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                ),
               ],
             ),
             const Divider(),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('المبلغ', style: TextStyle(fontWeight: FontWeight.bold)),
-                Text(
-                  '${amount.toStringAsFixed(2)} ${_fromFund!['currency'] ?? ''}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    color: AppColors.secondary,
+                const Text('المبلغ',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(width: AppDimens.s2),
+                Expanded(
+                  child: Text(
+                    '${amount.toStringAsFixed(2)} ${_fromFund!['currency'] ?? ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: AppColors.secondary,
+                    ),
                   ),
                 ),
               ],
@@ -419,21 +439,11 @@ class _FundTransferScreenState extends State<FundTransferScreen> {
       if (!mounted) return;
       if (mounted) {
         Navigator.pop(context, true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم التحويل بنجاح'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        AppToast.success(context, 'تم التحويل بنجاح');
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ErrorUtils.sanitize(e)),
-          backgroundColor: AppColors.danger,
-        ),
-      );
+      AppToast.error(context, ErrorUtils.sanitize(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

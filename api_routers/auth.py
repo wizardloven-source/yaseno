@@ -183,6 +183,53 @@ async def get_current_user_info(current_user: dict = Depends(get_current_user)):
     return current_user
 
 
+# ملاحظة تصميمية مهمة: هذه النقطة **عامة** (بلا get_current_user) لأن شاشة
+# «اختيار المستخدم» تسبق إدخال كلمة المرور، فلا يوجد رمز دخول بعد.
+#
+# ولأنها عامة، فهي تُرجع الحدّ الأدنى اللازم لرسم بطاقة المستخدم:
+#   id, username, full_name, role_name, is_active
+# ولا تُرجع أبداً: email, password_hash, permissions, is_super_admin,
+# ولا last_login -- فليست هناك حاجة لعرضها، وكشفها يوسّع سطح الهجوم.
+#
+# والقائمة مقصورة على الحسابات النشطة (is_active = TRUE)، لأن الحساب المعطّل
+# سيُرفض في /login بـ403 أصلاً، وإظهاره في الشبكة يوحي بأنه صالح للدخول.
+#
+# وحدّ الطلبات مشدّد (20/60) لأن النقطة بلا مصادقة: يكفيها أن تُرسم الشاشة
+# منها مرة واحدة لكل فتح، ولا يصح أن تكون مساراً لتعداد المستخدمين بسرعة.
+@router.get("/selectable-users", response_model=ApiResponse)
+async def selectable_users(rate_limit: None = Depends(rate_limiter(20, 60))):
+    try:
+        with bootstrap.uow() as uow:
+            from sqlalchemy import text as sa_text
+            rows = uow.session.execute(sa_text(
+                "SELECT u.id::text AS id, u.username, u.full_name, u.is_active, "
+                "(SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                "  WHERE ur.user_id = u.id ORDER BY r.name LIMIT 1) AS role, "
+                "(SELECT r.display_name FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                "  WHERE ur.user_id = u.id ORDER BY r.name LIMIT 1) AS role_display "
+                "FROM users u "
+                "WHERE u.is_active = TRUE "
+                "ORDER BY COALESCE(NULLIF(TRIM(u.full_name), ''), u.username), u.username"
+            )).mappings().all()
+
+            items = []
+            for r in rows:
+                role = r["role"] or "user"
+                items.append({
+                    "id": r["id"],
+                    "username": r["username"],
+                    "full_name": (r["full_name"] or "").strip() or r["username"],
+                    "role_name": r["role_display"] or _ROLE_DISPLAY.get(role, role),
+                    "is_active": bool(r["is_active"]),
+                })
+            return ApiResponse(success=True, message="تم جلب المستخدمين",
+                               data={"items": items})
+    except Exception as e:
+        logger.error(f"Error listing selectable users: {e}", exc_info=True)
+        return ApiResponse(success=False, message="تعذّر جلب قائمة المستخدمين",
+                           errors=[str(e)])
+
+
 @router.post("/logout")
 async def logout(request: dict = None, current_user: dict = Depends(get_current_user)):
     """Logout: revoke the current session if refresh token is provided, otherwise revoke all sessions."""

@@ -1,0 +1,11 @@
+{
+  "latest_version": "1.2.0",
+  "release_date": "2026-12-02",
+  "release_notes_ar": "تحسينات في الأداء، وإصلاحات في شاشة التحديثات، وتحسين تقارير المخزون.",
+  "download_url": "https://updates.example.com/yaseen/yaseen_1.2.0.zip",
+  "sha256": "ضع هنا بصمة SHA256 للحزمة (64 حرفاً ست عشرياً)",
+  "file_size": 48234496,
+  "mandatory": false,
+  "min_version": "1.0.0",
+  "channel": "stable"
+}

@@ -61,7 +61,7 @@ class _PlanningGridScreenState extends State<PlanningGridScreen> {
       appBar: AppBar(
         title: const Text('شبكة تخطيط المواد'),
         centerTitle: true,
-        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
+        actions: [IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _load)],
       ),
       body: _buildBody(),
     );

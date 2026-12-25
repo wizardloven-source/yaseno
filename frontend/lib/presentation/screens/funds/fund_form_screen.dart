@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../../services/api_service.dart';
-import '../../../utils/error_utils.dart';
 import '../../../utils/currency_helper.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../../utils/error_utils.dart';
 
 class FundFormScreen extends StatefulWidget {
   final String? fundId;
@@ -61,7 +62,7 @@ class _FundFormScreenState extends State<FundFormScreen> {
         _currency = _currencies.first['code'] ?? CurrencyHelper.baseCurrency;
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      if (mounted) AppToast.info(context, ErrorUtils.sanitize(e));
     } finally {
       if (mounted) setState(() => _isLoadingEdit = false);
     }
@@ -94,7 +95,7 @@ class _FundFormScreenState extends State<FundFormScreen> {
       }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      if (mounted) AppToast.info(context, ErrorUtils.sanitize(e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -148,7 +149,7 @@ class _FundFormScreenState extends State<FundFormScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _fundType,
+                      initialValue: _fundType,
                       decoration: const InputDecoration(labelText: 'نوع الصندوق', border: OutlineInputBorder()),
                       items: const [
                         DropdownMenuItem(value: 'main', child: Text('رئيسي')),
@@ -159,7 +160,7 @@ class _FundFormScreenState extends State<FundFormScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _currency,
+                      initialValue: _currency,
                       decoration: const InputDecoration(labelText: 'العملة', border: OutlineInputBorder()),
                       items: _currencies.map((c) => DropdownMenuItem<String>(
                         value: (c['code'] ?? '').toString(),

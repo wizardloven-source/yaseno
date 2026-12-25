@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:ya_seen_erp_flutter/services/api_service.dart';
 import 'package:intl/intl.dart';
+import 'package:decimal/decimal.dart';
 import '../../../utils/error_utils.dart';
+import '../../../utils/money_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../../presentation/widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/app_toast.dart';
 
 class FiscalPeriodsScreen extends StatefulWidget {
   const FiscalPeriodsScreen({super.key});
@@ -51,14 +54,12 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
     try {
       await _api.post('fiscal-periods/$id/close');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إغلاق الفترة بنجاح'), backgroundColor: AppColors.success),
-        );
+        AppToast.success(context, 'تم إغلاق الفترة بنجاح');
         _loadPeriods();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger));
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -67,68 +68,29 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
     try {
       await _api.post('fiscal-periods/$id/reopen');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إعادة فتح الفترة بنجاح'), backgroundColor: AppColors.success),
-        );
+        AppToast.success(context, 'تم إعادة فتح الفترة بنجاح');
         _loadPeriods();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger));
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     }
   }
 
-  Future<void> _closeYear(String id) async {
-    final controller = TextEditingController();
-    final code = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('الإقفال السنوي'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('يرجى إدخال رمز حساب الأرباح المرحلة.'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                labelText: 'رمز حساب الأرباح المرحلة',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
-          ),
-          AppButton(
-            label: 'إقفال',
-            variant: AppButtonVariant.success,
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (code == null || code.isEmpty) return;
+  // ===========================================================================
+  // معالج الإقفال السنوي (Fiscal Year Closing Wizard)
+  // ===========================================================================
 
-    try {
-      await _api.post('fiscal-periods/$id/close-year', data: {
-        'retained_earnings_code': code,
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم الإقفال السنوي بنجاح'), backgroundColor: AppColors.success),
-        );
-        _loadPeriods();
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger));
-      }
+  /// يفتح معالج الإقفال السنوي خطوة بخطوة للفترة المحددة
+  Future<void> _startYearClosingWizard(Map<String, dynamic> period) async {
+    final executed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _YearClosingWizard(api: _api, period: period),
+    );
+    if (executed == true && mounted) {
+      await _loadPeriods();
     }
   }
 
@@ -162,7 +124,7 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
                   ),
                   trailing: const Icon(Icons.calendar_today),
                   shape: RoundedRectangleBorder(
-                    side: BorderSide(color: AppColors.outline),
+                    side: const BorderSide(color: AppColors.outline),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   onTap: () async {
@@ -184,7 +146,7 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
                   ),
                   trailing: const Icon(Icons.calendar_today),
                   shape: RoundedRectangleBorder(
-                    side: BorderSide(color: AppColors.outline),
+                    side: const BorderSide(color: AppColors.outline),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   onTap: () async {
@@ -212,9 +174,7 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
                 if (nameController.text.trim().isEmpty ||
                     startDate == null ||
                     endDate == null) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(content: Text('يرجى ملء جميع الحقول')),
-                  );
+                  AppToast.success(ctx, 'يرجى ملء جميع الحقول');
                   return;
                 }
                 Navigator.pop(ctx);
@@ -225,14 +185,12 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
                     'end_date': DateFormat('yyyy-MM-dd').format(endDate!),
                   });
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('تم إنشاء الفترة بنجاح'), backgroundColor: AppColors.success),
-                    );
+                    AppToast.success(context, 'تم إنشاء الفترة بنجاح');
                     _loadPeriods();
                   }
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger));
+                    AppToast.error(context, ErrorUtils.sanitize(e));
                   }
                 }
               },
@@ -279,11 +237,13 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
 
   Widget _buildBody() {
     if (_isLoading) return const LoadingState();
-    if (_periods.isEmpty) return const EmptyState(
+    if (_periods.isEmpty) {
+      return const EmptyState(
       icon: Icons.date_range_outlined,
       title: 'لا توجد فترات مالية',
       message: 'أنشئ فترة مالية للبدء',
     );
+    }
     return ListView.builder(
       padding: const EdgeInsets.all(8),
       itemCount: _periods.length,
@@ -295,7 +255,7 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
           margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
           child: ListTile(
             leading: CircleAvatar(
-              backgroundColor: isOpen ? AppColors.success.withOpacity(0.15) : AppColors.danger.withOpacity(0.15),
+              backgroundColor: isOpen ? AppColors.success.withValues(alpha: 0.15) : AppColors.danger.withValues(alpha: 0.15),
               child: Icon(
                 Icons.circle,
                 size: 14,
@@ -311,13 +271,16 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
               onSelected: (value) {
                 if (value == 'close') _closePeriod(id.toString());
                 if (value == 'reopen') _reopenPeriod(id.toString());
-                if (value == 'close_year') _closeYear(id.toString());
+                if (value == 'close_year') _startYearClosingWizard(p);
               },
               itemBuilder: (ctx) => [
                 if (isOpen)
                   const PopupMenuItem(value: 'close', child: Text('إغلاق')),
                 if (isOpen)
-                  const PopupMenuItem(value: 'close_year', child: Text('إقفال سنوي')),
+                  const PopupMenuItem(
+                    value: 'close_year',
+                    child: Text('معالج الإقفال السنوي'),
+                  ),
                 if (!isOpen)
                   const PopupMenuItem(value: 'reopen', child: Text('إعادة الفتح')),
               ],
@@ -325,6 +288,592 @@ class _FiscalPeriodsScreenState extends State<FiscalPeriodsScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+// =============================================================================
+// معالج الإقفال السنوي — خطوة بخطوة
+// =============================================================================
+
+/// معالج الإقفال السنوي متعدد الخطوات:
+/// 1) مراجعة الفترة  2) حساب الأرصدة  3) اختيار حساب الأرباح المرحلة
+/// 4) معاينة القيد    5) التنفيذ
+class _YearClosingWizard extends StatefulWidget {
+  const _YearClosingWizard({required this.api, required this.period});
+
+  final ApiService api;
+  final Map<String, dynamic> period;
+
+  @override
+  State<_YearClosingWizard> createState() => _YearClosingWizardState();
+}
+
+class _YearClosingWizardState extends State<_YearClosingWizard> {
+  static const int _totalSteps = 5;
+
+  int _step = 0;
+  bool _isBusy = false;
+  String? _error;
+
+  /// بيانات ملخص الفترة المحسوبة من الخادم
+  Map<String, dynamic>? _summary;
+  Decimal _revenueTotal = Decimal.zero;
+  Decimal _expenseTotal = Decimal.zero;
+  Decimal _netProfit = Decimal.zero;
+
+  /// الحسابات المتاحة لاختيار حساب الأرباح المرحلة
+  List<Map<String, dynamic>> _retainedAccounts = [];
+  String? _selectedRetainedCode;
+
+  /// بيانات القيد المقترح للمعاينة
+  List<Map<String, dynamic>> _previewLines = [];
+
+  String get _periodId => (widget.period['id'] ?? '').toString();
+
+  String get _periodName => (widget.period['name'] ?? 'فترة مالية').toString();
+
+  String get _periodRange {
+    final start = widget.period['start_date'];
+    final end = widget.period['end_date'];
+    String fmt(dynamic v) {
+      if (v == null) return '—';
+      final parsed = DateTime.tryParse(v.toString());
+      return parsed == null ? v.toString() : DateFormat('yyyy-MM-dd').format(parsed);
+    }
+
+    return '${fmt(start)} — ${fmt(end)}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSummary();
+  }
+
+  /// الخطوة 2: جلب ملخص الأرصدة وحسابات حقوق الملكية
+  Future<void> _loadSummary() async {
+    setState(() {
+      _isBusy = true;
+      _error = null;
+    });
+    try {
+      final summaryRes =
+          await widget.api.get('fiscal-periods/$_periodId/closing-summary');
+      final summaryData = summaryRes['data'] ?? summaryRes;
+      final summary = summaryData is Map
+          ? summaryData.cast<String, dynamic>()
+          : <String, dynamic>{};
+
+      final accounts = await widget.api.getAccounts();
+      final equityAccounts = accounts
+          .where((a) => a.code.startsWith('3') || a.code.startsWith('4'))
+          .map<Map<String, dynamic>>((a) => {'code': a.code, 'name': a.name})
+          .toList();
+
+      if (!mounted) return;
+      setState(() {
+        _summary = summary;
+        _revenueTotal = parseMoneyOrZero(
+            summary['total_revenue'] ?? summary['revenue']);
+        _expenseTotal = parseMoneyOrZero(
+            summary['total_expense'] ?? summary['expenses']);
+        _netProfit = _revenueTotal - _expenseTotal;
+        _retainedAccounts = equityAccounts;
+        _selectedRetainedCode =
+            equityAccounts.isNotEmpty ? equityAccounts.first['code'] as String : null;
+        _isBusy = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = ErrorUtils.sanitize(e);
+        _isBusy = false;
+      });
+    }
+  }
+
+  /// الخطوة 4: بناء القيد المقترح للمعاينة
+  void _buildPreview() {
+    final lines = <Map<String, dynamic>>[];
+
+    // إقفال الإيرادات: مدين الإيرادات / دائن الأرباح المرحلة
+    if (_revenueTotal > Decimal.zero) {
+      lines.add({
+        'account': 'إيرادات النشاط (إقفال)',
+        'debit': _revenueTotal,
+        'credit': Decimal.zero,
+      });
+    }
+    // إقفال المصروفات: دائن المصروفات / مدين الأرباح المرحلة
+    if (_expenseTotal > Decimal.zero) {
+      lines.add({
+        'account': 'مصروفات النشاط (إقفال)',
+        'debit': Decimal.zero,
+        'credit': _expenseTotal,
+      });
+    }
+    // صافي الربح إلى حساب الأرباح المرحلة
+    final net = _netProfit;
+    if (net > Decimal.zero) {
+      lines.add({
+        'account': 'الأرباح المرحلة ($_selectedRetainedCode)',
+        'debit': Decimal.zero,
+        'credit': net,
+      });
+    } else if (net < Decimal.zero) {
+      lines.add({
+        'account': 'الأرباح المرحلة ($_selectedRetainedCode)',
+        'debit': net.abs(),
+        'credit': Decimal.zero,
+      });
+    }
+
+    _previewLines = lines;
+  }
+
+  /// الخطوة 5: تنفيذ الإقفال السنوي على الخادم
+  Future<void> _executeClosing() async {
+    setState(() {
+      _isBusy = true;
+      _error = null;
+    });
+    try {
+      final res = await widget.api.post(
+        'fiscal-periods/$_periodId/close-year',
+        data: {'retained_earnings_code': _selectedRetainedCode},
+      );
+      if (!mounted) return;
+      final data = res['data'] ?? res;
+      final entryNo = data is Map
+          ? (data['entry_number'] ?? data['journal_entry_id'] ?? '')
+          : '';
+      setState(() => _isBusy = false);
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      AppToast.success(context, entryNo.toString().isEmpty ? '✅ تم الإقفال السنوي بنجاح' : '✅ تم الإقفال السنوي — قيد رقم $entryNo');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = ErrorUtils.sanitize(e);
+        _isBusy = false;
+      });
+    }
+  }
+
+  bool get _canGoNext {
+    switch (_step) {
+      case 0:
+        return true;
+      case 1:
+        return _summary != null;
+      case 2:
+        return _selectedRetainedCode != null && _selectedRetainedCode!.isNotEmpty;
+      case 3:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  void _next() {
+    if (_step == 2) {
+      _buildPreview();
+    }
+    if (_step < _totalSteps - 1) {
+      setState(() => _step++);
+    } else {
+      _executeClosing();
+    }
+  }
+
+  void _back() {
+    if (_isBusy) return;
+    if (_step == 0) {
+      Navigator.pop(context, false);
+    } else {
+      setState(() => _step--);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Row(
+        children: [
+          const Icon(Icons.lock_clock, color: AppColors.primary),
+          const SizedBox(width: 8),
+          Expanded(child: Text('معالج الإقفال السنوي — $_periodName')),
+        ],
+      ),
+      content: SizedBox(
+        width: 620,
+        height: 460,
+        child: Column(
+          children: [
+            _buildStepper(),
+            const SizedBox(height: 12),
+            if (_error != null)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.errorContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(color: AppColors.danger, fontSize: 12),
+                ),
+              ),
+            Expanded(
+              child: _isBusy && _step != 4
+                  ? const Center(child: CircularProgressIndicator())
+                  : SingleChildScrollView(child: _buildStepContent()),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isBusy ? null : _back,
+          child: Text(_step == 0 ? 'إلغاء' : 'السابق'),
+        ),
+        AppButton(
+          label: _step == _totalSteps - 1 ? 'تنفيذ الإقفال' : 'التالي',
+          icon: _step == _totalSteps - 1 ? Icons.check_circle_outline : Icons.arrow_back,
+          onPressed: (!_canGoNext || _isBusy) ? null : _next,
+        ),
+      ],
+    );
+  }
+
+  /// شريط الخطوات
+  Widget _buildStepper() {
+    const titles = [
+      'مراجعة الفترة',
+      'الأرصدة',
+      'حساب الأرباح',
+      'المعاينة',
+      'التنفيذ',
+    ];
+
+    return Row(
+      children: List<Widget>.generate(_totalSteps, (i) {
+        final done = i < _step;
+        final active = i == _step;
+        final color = done || active ? AppColors.primary : AppColors.textMuted;
+        return Expanded(
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  if (i > 0)
+                    Expanded(
+                      child: Container(
+                        height: 2,
+                        color: i <= _step ? AppColors.primary : AppColors.outline,
+                      ),
+                    ),
+                  CircleAvatar(
+                    radius: 13,
+                    backgroundColor:
+                        color.withValues(alpha: done || active ? 1 : 0.15),
+                    child: done
+                        ? const Icon(Icons.check, size: 14, color: Colors.white)
+                        : Text(
+                            '${i + 1}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: active ? Colors.white : AppColors.textMuted,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                  ),
+                  if (i < _totalSteps - 1)
+                    Expanded(
+                      child: Container(
+                        height: 2,
+                        color: i < _step ? AppColors.primary : AppColors.outline,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                titles[i],
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: color,
+                  fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildStepContent() {
+    switch (_step) {
+      case 0:
+        return _buildReviewStep();
+      case 1:
+        return _buildBalancesStep();
+      case 2:
+        return _buildAccountStep();
+      case 3:
+        return _buildPreviewStep();
+      case 4:
+        return _buildExecuteStep();
+      default:
+        return const SizedBox();
+    }
+  }
+
+  /// الخطوة 1: مراجعة بيانات الفترة
+  Widget _buildReviewStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'سيتم إقفال الفترة التالية وترحيل صافي أرباحها إلى حساب الأرباح المرحلة.',
+          style: TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 16),
+        _infoTile('اسم الفترة', _periodName),
+        _infoTile('المدة', _periodRange),
+        _infoTile('الحالة', (widget.period['status'] ?? '—').toString()),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.warningContainer,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Row(
+            children: [
+              Icon(Icons.info_outline, color: AppColors.warning, size: 18),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'تأكد من ترحيل جميع القيود المعلّقة قبل المتابعة. لا يمكن التراجع عن الإقفال السنوي بعد تنفيذه.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// الخطوة 2: ملخص الأرصدة
+  Widget _buildBalancesStep() {
+    if (_summary == null) {
+      return const Center(child: Text('تعذّر تحميل ملخص الأرصدة'));
+    }
+    final symbol = (_summary!['currency_symbol'] ?? ApiService.defaultBaseCurrencySymbol).toString();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('ملخص حركة الفترة قبل الإقفال:', style: TextStyle(fontSize: 13)),
+        const SizedBox(height: 12),
+        _amountTile('إجمالي الإيرادات', _revenueTotal, symbol, AppColors.success),
+        _amountTile('إجمالي المصروفات', _expenseTotal, symbol, AppColors.danger),
+        const Divider(),
+        _amountTile(
+          _netProfit >= Decimal.zero ? 'صافي الربح' : 'صافي الخسارة',
+          _netProfit.abs(),
+          symbol,
+          _netProfit >= Decimal.zero ? AppColors.success : AppColors.danger,
+          bold: true,
+        ),
+      ],
+    );
+  }
+
+  /// الخطوة 3: اختيار حساب الأرباح المرحلة
+  Widget _buildAccountStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'اختر حساب الأرباح المرحلة (حساب حقوق ملكية) الذي سيُرحَّل إليه صافي نتيجة الفترة:',
+          style: TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 16),
+        if (_retainedAccounts.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.errorContainer,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Text(
+              'لا توجد حسابات حقوق ملكية متاحة. أضف حساب أرباح مرحلة أولاً من شجرة الحسابات.',
+              style: TextStyle(fontSize: 12, color: AppColors.danger),
+            ),
+          )
+        else
+          DropdownButtonFormField<String>(
+            initialValue: _selectedRetainedCode,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'حساب الأرباح المرحلة',
+              border: OutlineInputBorder(),
+            ),
+            items: _retainedAccounts
+                .map<DropdownMenuItem<String>>(
+                  (a) => DropdownMenuItem<String>(
+                    value: a['code'] as String,
+                    child: Text('${a['code']} — ${a['name']}'),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) => setState(() => _selectedRetainedCode = v),
+          ),
+      ],
+    );
+  }
+
+  /// الخطوة 4: معاينة القيد المحاسبي
+  Widget _buildPreviewStep() {
+    if (_previewLines.isEmpty) {
+      return const Center(child: Text('لا توجد حركات لإقفالها في هذه الفترة'));
+    }
+    final symbol = (_summary?['currency_symbol'] ?? ApiService.defaultBaseCurrencySymbol).toString();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('القيد المحاسبي المقترح للإقفال السنوي:',
+            style: TextStyle(fontSize: 13)),
+        const SizedBox(height: 12),
+        Table(
+          border: TableBorder.all(color: AppColors.outline),
+          columnWidths: const {
+            0: FlexColumnWidth(3),
+            1: FlexColumnWidth(2),
+            2: FlexColumnWidth(2),
+          },
+          children: [
+            const TableRow(
+              decoration: BoxDecoration(color: AppColors.primaryContainer),
+              children: [
+                _PreviewCell('الحساب', header: true),
+                _PreviewCell('مدين', header: true),
+                _PreviewCell('دائن', header: true),
+              ],
+            ),
+            ..._previewLines.map((line) {
+              final debit = (line['debit'] as Decimal);
+              final credit = (line['credit'] as Decimal);
+              return TableRow(
+                children: [
+                  _PreviewCell(line['account'].toString()),
+                  _PreviewCell(debit > Decimal.zero
+                      ? formatMoneyCurrency(debit, currency: symbol)
+                      : '—'),
+                  _PreviewCell(credit > Decimal.zero
+                      ? formatMoneyCurrency(credit, currency: symbol)
+                      : '—'),
+                ],
+              );
+            }),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// الخطوة 5: تأكيد التنفيذ
+  Widget _buildExecuteStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.check_circle_outline, size: 48, color: AppColors.primary),
+        const SizedBox(height: 12),
+        const Text(
+          'كل شيء جاهز. اضغط «تنفيذ الإقفال» لإنشاء قيد الإقفال وترحيل النتيجة نهائياً.',
+          style: TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 16),
+        _infoTile('الفترة', _periodName),
+        _infoTile('حساب الأرباح المرحلة', _selectedRetainedCode ?? '—'),
+        _infoTile('صافي النتيجة', formatMoney(_netProfit)),
+      ],
+    );
+  }
+
+  Widget _infoTile(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 150,
+            child: Text(label,
+                style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          ),
+          Expanded(
+            child: Text(value,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _amountTile(
+    String label,
+    Decimal amount,
+    String symbol,
+    Color color, {
+    bool bold = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13)),
+          Text(
+            formatMoneyCurrency(amount, currency: symbol),
+            style: TextStyle(
+              fontSize: bold ? 15 : 13,
+              fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// خلية داخل جدول معاينة القيد
+class _PreviewCell extends StatelessWidget {
+  const _PreviewCell(this.text, {this.header = false});
+
+  final String text;
+  final bool header;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: Text(
+        text,
+        textAlign: header ? TextAlign.center : TextAlign.start,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: header ? FontWeight.bold : FontWeight.normal,
+        ),
+      ),
     );
   }
 }

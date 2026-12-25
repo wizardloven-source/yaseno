@@ -8,7 +8,7 @@ from typing import Optional, List
 
 from sqlalchemy import String, Numeric, DateTime, Boolean, Text, Index
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID, ARRAY
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .account_model import Base
 
@@ -71,6 +71,15 @@ class ProductModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time, onupdate=current_utc_time)
     version: Mapped[int] = mapped_column(default=1)
+    
+    # الوحدات الإضافية والباركودات الفرعية (علبة، كرتونة ...)
+    units = relationship(
+        "ProductUnitModel",
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="ProductUnitModel.display_order",
+        lazy="selectin",
+    )
     
     __table_args__ = (
         Index("idx_products_code_active", "code", "is_active"),

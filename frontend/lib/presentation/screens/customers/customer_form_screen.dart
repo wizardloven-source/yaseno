@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:decimal/decimal.dart';
 import '../../../data/models/customer_model.dart';
 import '../../../data/repositories/customer_repository.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
-import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
-import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../utils/currency_helper.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/app_dialog.dart';
+import '../../../utils/error_utils.dart';
 
 class CustomerFormScreen extends StatefulWidget {
   final Customer? customer;
@@ -85,17 +87,13 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
         _fillFromCustomer(customer);
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('العميل غير موجود'), backgroundColor: AppColors.danger),
-          );
+          AppToast.error(context, 'العميل غير موجود');
           Navigator.pop(context);
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger),
-        );
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -185,11 +183,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
 
       if (result != null) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(_isEditing ? 'تم تحديث العميل بنجاح' : 'تم إنشاء العميل بنجاح'),
-            ),
-          );
+          AppToast.success(context, _isEditing ? 'تم تحديث العميل بنجاح' : 'تم إنشاء العميل بنجاح');
           Navigator.pop(context, true);
         }
       } else {
@@ -197,9 +191,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ErrorUtils.sanitize(e))),
-      );
+      AppToast.info(context, ErrorUtils.sanitize(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -326,7 +318,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
                   const SizedBox(width: 16),
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: _selectedCountry,
+                      initialValue: _selectedCountry,
                       decoration: const InputDecoration(
                         labelText: 'الدولة',
                         border: OutlineInputBorder(),
@@ -381,7 +373,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
                   const SizedBox(width: 16),
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: _selectedCurrency,
+                      initialValue: _selectedCurrency,
                       decoration: const InputDecoration(
                         labelText: 'العملة',
                         border: OutlineInputBorder(),
@@ -405,7 +397,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
 
               // الحالة
               DropdownButtonFormField<String>(
-                value: _selectedStatus,
+                initialValue: _selectedStatus,
                 decoration: const InputDecoration(
                   labelText: 'الحالة',
                   border: OutlineInputBorder(),
@@ -435,13 +427,28 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
               ),
               const SizedBox(height: 24),
 
-              // زر الحفظ
-              AppButton(
-                label: _isEditing ? 'تحديث' : 'إضافة',
-                onPressed: _isLoading ? null : _saveCustomer,
-                variant: AppButtonVariant.success,
-                loading: _isLoading,
-                expanded: true,
+              // زرا الحفظ والإلغاء — ينهي المستخدم عمله دون مغادرة الشاشة
+              Row(
+                children: [
+                  Expanded(
+                    child: AppButton(
+                      label: _isEditing ? 'تحديث' : 'إضافة',
+                      onPressed: _isLoading ? null : _saveCustomer,
+                      variant: AppButtonVariant.success,
+                      loading: _isLoading,
+                      expanded: true,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: AppButton(
+                      label: 'إلغاء',
+                      onPressed: _isLoading ? null : () => context.pop(),
+                      variant: AppButtonVariant.cancel,
+                      expanded: true,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -451,23 +458,12 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
   }
 
   Future<void> _deleteCustomer() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تأكيد الحذف'),
-        content: Text('هل أنت متأكد من حذف العميل "${widget.customer?.name}"؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-            child: const Text('حذف'),
-          ),
-        ],
-      ),
+    final confirm = await AppDialog.confirm(
+      context,
+      title: 'تأكيد الحذف',
+      message: 'هل أنت متأكد من حذف العميل "${widget.customer?.name}"؟',
+      confirmLabel: 'حذف',
+      danger: true,
     );
 
     if (confirm == true) {
@@ -476,9 +472,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
         if (success) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تم حذف العميل بنجاح')),
-          );
+          AppToast.info(context, 'تم حذف العميل بنجاح');
           Navigator.pop(context, true);
         }
       }

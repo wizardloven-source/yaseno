@@ -176,10 +176,21 @@ class PurchasingProvider extends ChangeNotifier {
     }
   }
 
+  /// إلغاء مسودة أمر شراء.
+  ///
+  /// لا يوجد على الخادم مسار `DELETE /api/purchase-orders/{id}` (11 مساراً فقط
+  /// وليس بينها الحذف)، فالإلغاء يتم عبر `POST /api/purchase-orders/{id}/cancel`
+  /// الذي يحوّل الحالة إلى `cancelled` ويحفظ أثراً محاسبياً. استخدام DELETE كان
+  /// يُرجع 405 صامتاً للمستخدم.
   Future<void> deleteDraftPurchaseOrder(String id) async {
     _setLoading(true);
     try {
-      await _apiService.delete('/purchase-orders/$id');
+      final response = await _apiService.post('/purchase-orders/$id/cancel');
+      if (response['success'] == false) {
+        final message = (response['message'] ?? '').toString().trim();
+        _error = message.isNotEmpty ? message : 'تعذّر إلغاء أمر الشراء';
+        return;
+      }
       _purchaseOrders.removeWhere((o) => o.id == id);
       _error = null;
     } catch (e) {

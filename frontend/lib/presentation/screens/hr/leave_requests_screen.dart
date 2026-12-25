@@ -3,6 +3,7 @@ import '../../../services/api_service.dart';
 import '../../../utils/error_utils.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../../presentation/widgets/app_toast.dart';
 
 class LeaveRequestsScreen extends StatefulWidget {
   const LeaveRequestsScreen({super.key});
@@ -71,8 +72,7 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
       await _load();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      AppToast.success(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -82,8 +82,7 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
       await _load();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      AppToast.success(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -137,7 +136,10 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
                 : _error != null
                     ? Center(child: Text(_error!, style: const TextStyle(color: Colors.red)))
                     : _requests.isEmpty
-                        ? const EmptyState(message: 'لا طلبات إجازة')
+                        ? const EmptyState(
+                            icon: Icons.event_busy,
+                            title: 'لا طلبات إجازة',
+                          )
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.builder(

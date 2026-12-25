@@ -43,11 +43,11 @@ logger = logging.getLogger(__name__)
 # دوال مساعدة للتحقق
 # =============================================================================
 
-def validate_amount(amount: Decimal, field_name: str = "Amount") -> None:
+def validate_amount(amount: Decimal, field_name: str = "Amount", allow_negative: bool = False) -> None:
     """التحقق من صحة المبلغ"""
-    if amount < 0:
+    if not allow_negative and amount < 0:
         raise ValueError(f"{field_name} cannot be negative: {amount}")
-    if amount > Decimal('999999999.99'):
+    if abs(amount) > Decimal('999999999.99'):
         raise ValueError(f"{field_name} is too large: {amount}")
 
 
@@ -86,12 +86,23 @@ class InvoiceLineDTO:
     tax_breakdown: Dict[str, Decimal] = field(default_factory=dict)
     is_tax_inclusive: bool = False
     total_with_tax: Decimal = Decimal('0')
+
+    # ========== الخصم على مستوى السطر (إضافي غير كاسر) ==========
+    # gross = quantity × unit_price قبل الخصم
+    # discount_amount = المبلغ المخصوم فعلياً (المصدر الوحيد)
+    # ‏total (أعلاه) = gross − discount_amount (صافي السطر)
+    gross: Decimal = Decimal('0')
+    discount_percent: Decimal = Decimal('0')
+    discount_amount: Decimal = Decimal('0')
+
+    # ========== مرجع السطر (تعريفي، لا أثر مالي) ==========
+    reference: Optional[str] = None
     
     def __post_init__(self):
         """التحقق من صحة البيانات بعد الإنشاء"""
         # التحقق من الكمية
-        if self.quantity <= 0:
-            raise ValueError(f"Quantity must be greater than zero: {self.quantity}")
+        if self.quantity == 0:
+            raise ValueError(f"Quantity cannot be zero: {self.quantity}")
         
         # التحقق من السعر
         if self.unit_price <= 0:
@@ -101,9 +112,10 @@ class InvoiceLineDTO:
         validate_currency(self.currency)
         
         # التحقق من المبالغ
-        validate_amount(self.total, "Total")
-        validate_amount(self.tax_amount, "Tax amount")
-        validate_amount(self.total_with_tax, "Total with tax")
+        allow_neg = self.quantity < 0
+        validate_amount(self.total, "Total", allow_negative=allow_neg)
+        validate_amount(self.tax_amount, "Tax amount", allow_negative=allow_neg)
+        validate_amount(self.total_with_tax, "Total with tax", allow_negative=allow_neg)
         
         # التأكد من أن total_with_tax = total + tax_amount (إذا لم تكن الضريبة شاملة)
         if not self.is_tax_inclusive:
@@ -249,18 +261,24 @@ class InvoiceDTO:
     total_with_tax: Decimal = Decimal('0')
     customer_tax_number: Optional[str] = None
     customer_tax_group: Optional[str] = None
-    
+
+    # ========== أثر التسوية (شفافية التعديل المالي على المرحّل) ==========
+    # يُملأ فقط عند تعديل مالي لسطر في فاتورة مرحَّلة، ليُبلَّغ العميل
+    # بأن قيد التسوية أُنشئ ولم يقع التغيير صامتاً.
+    settlement_entry_id: Optional[str] = None
+
     def __post_init__(self):
         """التحقق من صحة البيانات بعد الإنشاء"""
         # التحقق من العملة
         validate_currency(self.currency)
         validate_currency(self.payment_currency)
         
-        # التحقق من المبالغ
-        validate_amount(self.subtotal, "Subtotal")
-        validate_amount(self.tax_amount, "Tax amount")
-        validate_amount(self.total, "Total")
-        validate_amount(self.total_with_tax, "Total with tax")
+        # التحقق من المبالغ (السماح بالمبالغ السالبة للمرتجعات)
+        is_return = self.total < 0 or any(l.quantity < 0 for l in self.lines)
+        validate_amount(self.subtotal, "Subtotal", allow_negative=is_return)
+        validate_amount(self.tax_amount, "Tax amount", allow_negative=is_return)
+        validate_amount(self.total, "Total", allow_negative=is_return)
+        validate_amount(self.total_with_tax, "Total with tax", allow_negative=is_return)
         
         # التأكد من أن total = subtotal (بدون ضريبة)
         if abs(self.total - self.subtotal) > Decimal('0.01'):

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:ya_seen_erp_flutter/services/api_service.dart';
 import 'package:intl/intl.dart';
@@ -32,28 +31,107 @@ class _AuditScreenState extends State<AuditScreen> {
   DateTime? _dateFrom;
   DateTime? _dateTo;
 
-  final List<String> _entityTypes = [
-    'invoice',
-    'payment',
-    'purchase_order',
-    'journal_entry',
-    'expense',
-    'workflow',
-    'user',
-    'settings',
-  ];
+  /// خيارات التصفية الحقيقية.
+  ///
+  /// قائمة ثابتة مكتوبة يدوياً بقيم مثل 'invoice' لا تطابق ما تخزّنه قاعدة
+  /// البيانات فعلاً ('Invoice'، 'POST_INVOICE')، فيُرجع الخادم صفر صفوف
+  /// ويظن المستخدم أن السجل فارغ. لذلك تُبنى الخيارات من القيم الواردة.
+  final Set<String> _entityTypeOptions = <String>{};
+  final Set<String> _actionOptions = <String>{};
 
-  final List<String> _actions = [
-    'create',
-    'update',
-    'delete',
-    'approve',
-    'reject',
-    'post',
-    'cancel',
-    'login',
-    'logout',
-  ];
+  static final RegExp _keySeparators = RegExp(r'[_\-\s.]');
+
+  /// مفتاح موحَّد للمقارنة يحوّل Invoice و invoice و POST_INVOICE
+  /// و accounting.entry.posted إلى صيغة واحدة.
+  static String _normKey(String? raw) =>
+      (raw ?? '').toLowerCase().replaceAll(_keySeparators, '');
+
+  /// أسماء الكيانات كما تكتبها قاعدة البيانات ومنطق النطاق.
+  static const Map<String, String> _entityLabels = {
+    'invoice': 'فاتورة',
+    'invoiceline': 'بند فاتورة',
+    'payment': 'دفعة',
+    'purchaseorder': 'أمر شراء',
+    'purchaseline': 'بند أمر شراء',
+    'journalentry': 'قيد يومية',
+    'entrypostedevent': 'قيد يومية مُرحَّل',
+    'entryreversedevent': 'قيد يومية معكوس',
+    'expense': 'مصروف',
+    'workflow': 'سير عمل',
+    'user': 'مستخدم',
+    'role': 'دور',
+    'settings': 'إعدادات',
+    'supplier': 'مورد',
+    'customer': 'عميل',
+    'product': 'منتج',
+    'stockmovement': 'حركة مخزون',
+    'project': 'مشروع',
+    'branch': 'فرع',
+    'account': 'حساب',
+  };
+
+  /// أسماء الإجراءات: تشمل عمليات النطاق المركّبة مثل accounting.entry.posted.
+  static const Map<String, String> _actionLabels = {
+    'create': 'إنشاء',
+    'update': 'تحديث',
+    'delete': 'حذف',
+    'approve': 'موافقة',
+    'reject': 'رفض',
+    'post': 'ترحيل',
+    'cancel': 'إلغاء',
+    'login': 'تسجيل دخول',
+    'logout': 'تسجيل خروج',
+    'postinvoice': 'ترحيل فاتورة',
+    'updateinvoiceline': 'تعديل بند فاتورة',
+    'createinvoice': 'إنشاء فاتورة',
+    'deleteinvoice': 'حذف فاتورة',
+    'accountingentryposted': 'ترحيل قيد',
+    'accountingentryreversed': 'عكس قيد',
+    'receive': 'استلام',
+    'return': 'مرتجع',
+    'settle': 'تسوية',
+  };
+
+  /// تسميات عربية لمفاتيح تفاصيل التغيير، حتى لا تظهر مفاتيح إنجليزية
+  /// مثل quantity أو line_total داخل واجهة عربية.
+  static const Map<String, String> _fieldLabels = {
+    'quantity': 'الكمية',
+    'unitprice': 'السعر',
+    'linetotal': 'إجمالي البند',
+    'lineid': 'معرف البند',
+    'lineorder': 'ترتيب البند',
+    'invoicenumber': 'رقم الفاتورة',
+    'invoiceid': 'معرف الفاتورة',
+    'invoicedate': 'تاريخ الفاتورة',
+    'invoicestatus': 'حالة الفاتورة',
+    'productcode': 'كود المنتج',
+    'productname': 'اسم المنتج',
+    'customername': 'اسم العميل',
+    'suppliername': 'اسم المورد',
+    'totalamount': 'المبلغ الإجمالي',
+    'netamount': 'الصافي',
+    'discountamount': 'الخصم',
+    'discountpercent': 'نسبة الخصم',
+    'paidamount': 'المبلغ المدفوع',
+    'currency': 'العملة',
+    'status': 'الحالة',
+    'notes': 'ملاحظات',
+    'reference': 'المرجع',
+    'journalentryid': 'معرف القيد',
+    'settlementjournalentryid': 'معرف قيد التسوية',
+    'accountcode': 'كود الحساب',
+    'accountname': 'اسم الحساب',
+    'debit': 'مدين',
+    'credit': 'دائن',
+    'amount': 'المبلغ',
+    'entrydate': 'تاريخ القيد',
+    'description': 'البيان',
+    'branchname': 'الفرع',
+    'userid': 'المستخدم',
+    'username': 'اسم المستخدم',
+    'old': 'السابق',
+    'new': 'الجديد',
+  };
 
   @override
   void initState() {
@@ -92,7 +170,7 @@ class _AuditScreenState extends State<AuditScreen> {
 
     try {
       final params = <String, dynamic>{
-        'page': _currentPage,
+        'offset': (_currentPage - 1) * 50,
         'limit': 50,
       };
       if (_filterEntityType != null) params['entity_type'] = _filterEntityType;
@@ -116,6 +194,14 @@ class _AuditScreenState extends State<AuditScreen> {
         } else {
           _logs.addAll(newItems);
         }
+        // اجمع قيم التصفية الحقيقية من الخادم بدل الاعتماد على قائمة ثابتة
+        // لا تطابق ما تخزّنه قاعدة البيانات.
+        for (final row in newItems) {
+          final et = row['entity_type'] as String?;
+          if (et != null && et.isNotEmpty) _entityTypeOptions.add(et);
+          final ac = row['action'] as String?;
+          if (ac != null && ac.isNotEmpty) _actionOptions.add(ac);
+        }
         _hasMore = newItems.length >= 50;
         _currentPage++;
         _isLoading = false;
@@ -131,101 +217,49 @@ class _AuditScreenState extends State<AuditScreen> {
   }
 
   String _entityTypeLabel(String? type) {
-    switch (type) {
-      case 'invoice':
-        return 'فاتورة';
-      case 'payment':
-        return 'دفعة';
-      case 'purchase_order':
-        return 'أمر شراء';
-      case 'journal_entry':
-        return 'قيد يومية';
-      case 'expense':
-        return 'مصروف';
-      case 'workflow':
-        return 'سير عمل';
-      case 'user':
-        return 'مستخدم';
-      case 'settings':
-        return 'إعدادات';
-      default:
-        return type ?? 'غير محدد';
-    }
+    if (type == null || type.isEmpty) return 'غير محدد';
+    final key = _normKey(type);
+    final label = _entityLabels[key];
+    if (label != null) return label;
+    // قيمة غير معروفة: أظهر نصاً عربياً عامّاً بدل تمرير الإنجليزية للواجهة.
+    return 'سجل نظام';
   }
 
   String _actionLabel(String? action) {
-    switch (action) {
-      case 'create':
-        return 'إنشاء';
-      case 'update':
-        return 'تحديث';
-      case 'delete':
-        return 'حذف';
-      case 'approve':
-        return 'موافقة';
-      case 'reject':
-        return 'رفض';
-      case 'post':
-        return 'ترحيل';
-      case 'cancel':
-        return 'إلغاء';
-      case 'login':
-        return 'تسجيل دخول';
-      case 'logout':
-        return 'تسجيل خروج';
-      default:
-        return action ?? 'غير محدد';
-    }
+    if (action == null || action.isEmpty) return 'غير محدد';
+    final key = _normKey(action);
+    final label = _actionLabels[key];
+    if (label != null) return label;
+    return 'تغيير';
   }
 
   Color _actionColor(String? action) {
-    switch (action) {
-      case 'create':
-        return AppColors.success;
-      case 'update':
-        return AppColors.edit;
-      case 'delete':
-        return AppColors.danger;
-      case 'approve':
-        return AppColors.secondary;
-      case 'reject':
-        return AppColors.warning;
-      case 'post':
-        return AppColors.primary;
-      case 'cancel':
-        return AppColors.buttonCancel;
-      case 'login':
-        return AppColors.primary;
-      case 'logout':
-        return AppColors.textSecondary;
-      default:
-        return AppColors.textSecondary;
-    }
+    final key = _normKey(action);
+    if (key.startsWith('create')) return AppColors.success;
+    if (key.startsWith('update') || key.startsWith('edit')) return AppColors.edit;
+    if (key.startsWith('delete') || key.startsWith('reject')) return AppColors.danger;
+    if (key.startsWith('approve') || key.startsWith('receive')) return AppColors.secondary;
+    if (key.startsWith('post') || key.startsWith('accounting')) return AppColors.primary;
+    if (key.startsWith('cancel')) return AppColors.buttonCancel;
+    if (key.startsWith('login')) return AppColors.primary;
+    if (key.startsWith('logout')) return AppColors.textSecondary;
+    if (key.startsWith('return')) return AppColors.warning;
+    return AppColors.textSecondary;
   }
 
   IconData _actionIcon(String? action) {
-    switch (action) {
-      case 'create':
-        return Icons.add_circle_outline;
-      case 'update':
-        return Icons.edit;
-      case 'delete':
-        return Icons.delete_outline;
-      case 'approve':
-        return Icons.check_circle_outline;
-      case 'reject':
-        return Icons.cancel_outlined;
-      case 'post':
-        return Icons.send;
-      case 'cancel':
-        return Icons.block;
-      case 'login':
-        return Icons.login;
-      case 'logout':
-        return Icons.logout;
-      default:
-        return Icons.info_outline;
-    }
+    final key = _normKey(action);
+    if (key.startsWith('create')) return Icons.add_circle_outline;
+    if (key.startsWith('update') || key.startsWith('edit')) return Icons.edit;
+    if (key.startsWith('delete')) return Icons.delete_outline;
+    if (key.startsWith('approve') || key.startsWith('receive')) return Icons.check_circle_outline;
+    if (key.startsWith('reject')) return Icons.cancel_outlined;
+    if (key.startsWith('post') || key.startsWith('accounting')) return Icons.send;
+    if (key.startsWith('cancel')) return Icons.block;
+    if (key.startsWith('return')) return Icons.undo;
+    if (key.startsWith('login')) return Icons.login;
+    if (key.startsWith('logout')) return Icons.logout;
+    return Icons.info_outline;
   }
 
   String _formatTimestamp(String? ts) {
@@ -241,14 +275,13 @@ class _AuditScreenState extends State<AuditScreen> {
   // ── Detail Dialog ──────────────────────────────────────────────────
   void _showDetail(Map<String, dynamic> log) {
     final details = log['details'] ?? log['metadata'] ?? log['data'];
-    String prettyJson = '';
-    if (details != null) {
-      try {
-        prettyJson =
-            const JsonEncoder.withIndent('  ').convert(details);
-      } catch (_) {
-        prettyJson = details.toString();
-      }
+    final rows = <MapEntry<String, String>>[];
+    if (details is Map) {
+      details.forEach((k, v) {
+        rows.add(MapEntry(_fieldLabel(k.toString()), _prettyValue(v)));
+      });
+    } else if (details != null) {
+      rows.add(MapEntry('البيانات', _prettyValue(details)));
     }
 
     showDialog(
@@ -270,7 +303,7 @@ class _AuditScreenState extends State<AuditScreen> {
                   _entityTypeLabel(log['entity_type'])),
               _detailRow('معرف الكيان',
                   '${log['entity_id'] ?? ''}'),
-              if (prettyJson.isNotEmpty) ...[
+              if (rows.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 const Divider(),
                 const SizedBox(height: 8),
@@ -283,10 +316,11 @@ class _AuditScreenState extends State<AuditScreen> {
                     color: AppColors.surfaceVariant,
                     borderRadius: BorderRadius.circular(AppDimens.radiusCard),
                   ),
-                  child: SelectableText(
-                    prettyJson,
-                    style: const TextStyle(
-                        fontSize: 12, fontFamily: 'monospace'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final r in rows) _detailRow(r.key, r.value),
+                    ],
                   ),
                 ),
               ],
@@ -301,6 +335,50 @@ class _AuditScreenState extends State<AuditScreen> {
         ],
       ),
     );
+  }
+
+  /// اسم حقل عربي لمفاتيح تفاصيل التغيير، مع شبكة أمان لتفادي الإنجليزية.
+  String _fieldLabel(String rawKey) {
+    final direct = _fieldLabels[_normKey(rawKey)];
+    if (direct != null) return direct;
+    // مفاتيح متداخلة مثل "lines.0.quantity": جرّب آخر مقطع.
+    final parts = rawKey.split(RegExp(r'[._]'));
+    for (final part in parts.reversed) {
+      final hit = _fieldLabels[_normKey(part)];
+      if (hit != null) return hit;
+    }
+    return 'حقل';
+  }
+
+  /// قيمة قابلة للعرض: الكائنات المتداخلة تُقرأ كسطر واحد بلا أقواس JSON.
+  String _prettyValue(dynamic v) {
+    if (v == null) return '—';
+    if (v is Map) return _prettyMap(v);
+    if (v is List) {
+      if (v.isEmpty) return '—';
+      return v.map(_prettyValue).join('، ');
+    }
+    if (v is double) {
+      return v == v.roundToDouble()
+          ? v.toStringAsFixed(0)
+          : v.toStringAsFixed(2);
+    }
+    final s = v.toString();
+    return s.isEmpty ? '—' : s;
+  }
+
+  /// الخادم يرسل التغييرات على شكل {"qty": {"old": 1, "new": 2}}،
+  /// وهذه الصيغة تُعرض "السابق ← الجديد" بدل أرقام بلا سياق.
+  String _prettyMap(Map m) {
+    final keys = m.keys.map((e) => _normKey(e.toString())).toSet();
+    if (keys.contains('old') && keys.contains('new')) {
+      final oldV = m.entries.firstWhere((e) => _normKey(e.key.toString()) == 'old').value;
+      final newV = m.entries.firstWhere((e) => _normKey(e.key.toString()) == 'new').value;
+      return '${_prettyValue(oldV)} ← ${_prettyValue(newV)}';
+    }
+    return m.entries.map((e) {
+      return '${_fieldLabel(e.key.toString())}: ${_prettyValue(e.value)}';
+    }).join('، ');
   }
 
   Widget _detailRow(String label, String value) {
@@ -381,7 +459,7 @@ class _AuditScreenState extends State<AuditScreen> {
   Widget _buildFilterBar() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: AppDimens.s2),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: AppColors.surface,
         border: Border(bottom: BorderSide(color: AppColors.outlineVariant)),
       ),
@@ -391,7 +469,7 @@ class _AuditScreenState extends State<AuditScreen> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: _filterEntityType,
+                  initialValue: _filterEntityType,
                   isDense: true,
                   decoration: const InputDecoration(
                     labelText: 'نوع الكيان',
@@ -403,7 +481,7 @@ class _AuditScreenState extends State<AuditScreen> {
                   items: [
                     const DropdownMenuItem(
                         value: null, child: Text('الكل')),
-                    ..._entityTypes.map(
+                    ...(_entityTypeOptions.toList()..sort()).map(
                       (e) => DropdownMenuItem(
                           value: e, child: Text(_entityTypeLabel(e))),
                     ),
@@ -417,7 +495,7 @@ class _AuditScreenState extends State<AuditScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: _filterAction,
+                  initialValue: _filterAction,
                   isDense: true,
                   decoration: const InputDecoration(
                     labelText: 'الإجراء',
@@ -429,7 +507,7 @@ class _AuditScreenState extends State<AuditScreen> {
                   items: [
                     const DropdownMenuItem(
                         value: null, child: Text('الكل')),
-                    ..._actions.map(
+                    ...(_actionOptions.toList()..sort()).map(
                       (e) => DropdownMenuItem(
                           value: e, child: Text(_actionLabel(e))),
                     ),
@@ -535,7 +613,7 @@ class _AuditScreenState extends State<AuditScreen> {
         contentPadding:
             const EdgeInsets.symmetric(horizontal: AppDimens.s3, vertical: AppDimens.s1),
         leading: CircleAvatar(
-          backgroundColor: _actionColor(action).withOpacity(0.1),
+          backgroundColor: _actionColor(action).withValues(alpha: 0.1),
           child:
               Icon(_actionIcon(action), color: _actionColor(action), size: 20),
         ),
@@ -553,17 +631,17 @@ class _AuditScreenState extends State<AuditScreen> {
             children: [
               Text(
                 'معرف: $entityId',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 2),
               Text(
                 'المستخدم: $userName',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 2),
               Text(
                 _formatTimestamp(timestamp),
-                style: TextStyle(fontSize: 11, color: AppColors.textHint),
+                style: const TextStyle(fontSize: 11, color: AppColors.textHint),
               ),
             ],
           ),
@@ -577,7 +655,7 @@ class _AuditScreenState extends State<AuditScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(AppDimens.radiusCard),
       ),
       child: Text(

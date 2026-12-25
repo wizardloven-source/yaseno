@@ -200,6 +200,14 @@ class SessionFactory:
         skipped_indexes: List[str] = []
         errors: List[str] = []
         
+        # ⚠️ سبب جوهري: كان الإنشاء يمرّ على Base.metadata.tables.values()
+        # بترتيب التصريح في الملفات، لا بترتيب التبعيات. فإذا صُرّح جدول ربط
+        # (role_permissions, user_roles, posting_rules) قبل الجدول الأب، فشل
+        # إنشاؤه بخطأ UndefinedTable، فبقي غائباً عن قاعدة جديدة تماماً وأسقط
+        # الإقلاع عند أول قراءة للصلاحيات. sorted_tables يرتّب حسب المفاتيح
+        # الأجنبية، وهو ما يجب أن نتبعه في الجداول والفهارس معاً.
+        ordered_tables = list(Base.metadata.sorted_tables)
+        
         try:
             # تعطيل التحقق من المفاتيح الخارجية مؤقتاً
             with self._engine.connect() as conn:
@@ -207,7 +215,7 @@ class SessionFactory:
                 conn.commit()
                 
                 # 1. إنشاء الجداول (مع تجاهل الأخطاء)
-                for table in Base.metadata.tables.values():
+                for table in ordered_tables:
                     table_name = table.name
                     
                     if table_name not in existing_tables:
@@ -217,12 +225,21 @@ class SessionFactory:
                             created_tables.append(table_name)
                             logger.info(f"✅ Table created: {table_name}")
                         except Exception as e:
-                            error_msg = f"Failed to create table {table_name}: {e}"
-                            # ✅ تجاهل أخطاء الجدول الموجود مسبقاً
-                            if "already exists" in str(e).lower():
+                            # ⚠️ لا يكفي أن يحتوي نصّ الخطأ على "already exists":
+                            # فشل إنشاء فهرس مكرّر داخل الجدول يُرجع
+                            # DuplicateTable ويُظنّ الجدول موجوداً فيُتخطّى،
+                            # فيبقى الجدول غائباً بصمت. نتحقّق من الوجود فعلاً.
+                            really_exists = False
+                            try:
+                                really_exists = inspect(self._engine).has_table(table_name)
+                            except Exception:
+                                really_exists = False
+
+                            if really_exists:
                                 skipped_tables.append(table_name)
-                                logger.debug(f"⏭️ Table already exists: {table_name}")
+                                logger.info(f"⏭️ Table already exists: {table_name}")
                             else:
+                                error_msg = f"Failed to create table {table_name}: {e}"
                                 errors.append(error_msg)
                                 logger.error(f"❌ {error_msg}")
                     else:
@@ -238,7 +255,7 @@ class SessionFactory:
                     logger.error(f"❌ Schema upgrades failed: {e}")
                 
                 # 2. إنشاء الفهارس (مع تجاهل الأخطاء)
-                for table in Base.metadata.tables.values():
+                for table in ordered_tables:
                     table_name = table.name
                     
                     # الحصول على الفهارس الموجودة للجدول
@@ -247,8 +264,15 @@ class SessionFactory:
                     except Exception:
                         existing_indexes = set()
                     
+                    # ⚠️ إزالة التكرار بالاسم قبل الإنشاء: قد يُصرّح العمود بـ
+                    # index=True وأيضاً بـ Index() بالاسم نفسه، فيحمل الجدول
+                    # كائني Index مختلفين بالاسم ذاته. إنشاء الاثنين يفشل.
+                    unique_indexes = {}
                     for index in table.indexes:
-                        index_name = index.name
+                        if index.name:
+                            unique_indexes.setdefault(index.name, index)
+
+                    for index_name, index in unique_indexes.items():
                         if index_name and index_name not in existing_indexes:
                             try:
                                 # ✅ استخدام checkfirst=True
@@ -429,6 +453,34 @@ class SessionFactory:
                 "currency",
                 "VARCHAR(3) NOT NULL DEFAULT 'USD'"
             ),
+            # ─── خصم السطر (ورقة المبيعات السريعة) ─────────────────
+            (
+                "invoice_lines",
+                "discount_percent",
+                "NUMERIC(9,4) NOT NULL DEFAULT 0"
+            ),
+            (
+                "invoice_lines",
+                "discount_amount",
+                "NUMERIC(15,2) NOT NULL DEFAULT 0"
+            ),
+            (
+                "invoice_lines",
+                "net_amount",
+                "NUMERIC(15,2)"
+            ),
+            # مرجع السطر الإداري — إضافي بالكامل، لا يمسّ أي عمود قائم
+            (
+                "invoice_lines",
+                "reference",
+                "VARCHAR(100)"
+            ),
+            # مرجع أمر الشراء الإداري — إضافي بالكامل
+            (
+                "purchase_orders",
+                "reference",
+                "VARCHAR(100)"
+            ),
         ]
         # ترقية نوع أعمدة المبالغ إلى NUMERIC(18,3) لدعم 3 منازل عشرية
         # (لا يُطبَّق إلا على الجداول الموجودة مسبقاً بدقة 2 منزلة)
@@ -475,6 +527,26 @@ class SessionFactory:
                                 logger.info(f"✅ Schema upgrade: {table}.{col} -> NUMERIC(18,3)")
                         except Exception as e:
                             logger.warning(f"⏭️ Amount precision upgrade skipped {table}.{col}: {e}")
+
+                # ترقية قيود المرتجعات للسماح بالكميات والمبالغ السالبة
+                constraint_updates = [
+                    ("invoices", "ALTER TABLE invoices DROP CONSTRAINT IF EXISTS non_negative_total"),
+                    ("invoices", "ALTER TABLE invoices ADD CONSTRAINT non_negative_total CHECK (total_amount >= 0 OR notes LIKE '%مرتجع%')"),
+                    ("invoice_lines", "ALTER TABLE invoice_lines DROP CONSTRAINT IF EXISTS positive_quantity"),
+                    ("invoice_lines", "ALTER TABLE invoice_lines ADD CONSTRAINT non_zero_quantity CHECK (quantity != 0)"),
+                    ("purchase_orders", "ALTER TABLE purchase_orders DROP CONSTRAINT IF EXISTS non_negative_total"),
+                    ("purchase_orders", "ALTER TABLE purchase_orders ADD CONSTRAINT non_negative_total CHECK (total_amount >= 0 OR notes LIKE '%مرتجع%')"),
+                    ("purchase_order_lines", "ALTER TABLE purchase_order_lines DROP CONSTRAINT IF EXISTS positive_quantity"),
+                    ("purchase_order_lines", "ALTER TABLE purchase_order_lines ADD CONSTRAINT non_zero_quantity CHECK (quantity != 0)"),
+                    ("purchase_order_lines", "ALTER TABLE purchase_order_lines DROP CONSTRAINT IF EXISTS received_not_exceed_quantity"),
+                    ("purchase_order_lines", "ALTER TABLE purchase_order_lines ADD CONSTRAINT received_not_exceed_quantity CHECK (quantity < 0 OR received_quantity <= quantity)"),
+                ]
+                for tbl, c_sql in constraint_updates:
+                    try:
+                        conn.execute(text(c_sql))
+                        conn.commit()
+                    except Exception as ce:
+                        logger.debug(f"Constraint upgrade skipped {c_sql}: {ce}")
 
             # ------------------------------------------------------------------
             # Single-tenant decision (MODULE_ROADMAP.md, phase 0).
@@ -553,7 +625,7 @@ class SessionFactory:
                                 "WHERE is_base = TRUE AND is_active = TRUE LIMIT 1"
                             )
                         ).scalar()
-                        or "IQD"
+                        or "USD"
                     )
                     have = {
                         r[0] for r in acct_conn.execute(

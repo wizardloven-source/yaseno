@@ -6,6 +6,7 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../widgets/loading_state.dart';
+import '../../../presentation/widgets/app_toast.dart';
 
 class DeliveryDetailScreen extends StatefulWidget {
   final String deliveryId;
@@ -48,8 +49,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -60,8 +60,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
         hint: 'اسم المستلم');
     if (!mounted) return;
     if (receivedBy == null || receivedBy.trim().isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('اكتب اسم المستلم')));
+      AppToast.success(context, 'اكتب اسم المستلم');
       return;
     }
     try {
@@ -69,14 +68,12 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
         'received_by': receivedBy.trim(),
       });
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم اكتمال التسليم')));
+        AppToast.success(context, 'تم اكتمال التسليم');
         _loadDelivery();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -85,21 +82,18 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
     final reason = await _promptText(context, 'سبب فشل التسليم');
     if (!mounted) return;
     if (reason == null || reason.trim().isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('اكتب سبب الفشل')));
+      AppToast.success(context, 'اكتب سبب الفشل');
       return;
     }
     try {
       await _api.failDelivery(widget.deliveryId, reason.trim());
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم تسجيل فشل التسليم')));
+        AppToast.success(context, 'تم تسجيل فشل التسليم');
         _loadDelivery();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -108,14 +102,12 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
     try {
       await _api.cancelDelivery(widget.deliveryId);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تم إلغاء إشعار التسليم')));
+        AppToast.success(context, 'تم إلغاء إشعار التسليم');
         _loadDelivery();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -370,7 +362,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
         color = AppColors.secondary;
     }
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(

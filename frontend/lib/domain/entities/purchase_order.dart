@@ -25,6 +25,7 @@ class PurchaseOrder extends Equatable {
   final DateTime? receivedAt;
   final String? receivedBy;
   final int version;
+  final String? reference;
 
   const PurchaseOrder({
     required this.id,
@@ -48,6 +49,7 @@ class PurchaseOrder extends Equatable {
     this.receivedAt,
     this.receivedBy,
     this.version = 1,
+    this.reference,
   });
 
   Decimal get subtotal {
@@ -172,6 +174,7 @@ class PurchaseOrder extends Equatable {
           : null,
       receivedBy: json['received_by'] as String? ?? json['receivedBy'] as String?,
       version: json['version'] as int? ?? 1,
+      reference: (json['reference'] ?? json['ref']) as String?,
     );
   }
 
@@ -198,6 +201,7 @@ class PurchaseOrder extends Equatable {
       'receivedAt': receivedAt?.toIso8601String(),
       'receivedBy': receivedBy,
       'version': version,
+      'reference': reference,
     };
   }
 
@@ -224,6 +228,7 @@ class PurchaseOrder extends Equatable {
         receivedAt,
         receivedBy,
         version,
+        reference,
       ];
 }
 

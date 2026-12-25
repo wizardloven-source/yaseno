@@ -123,8 +123,8 @@ class UserContext:
     """
     user_id: str
     username: str
-    roles: Set[str]  # أسماء الأدوار (نصوص)
-    permissions: Set[str]  # الصلاحيات الفعلية (نصوص)
+    roles: Set[str] = field(default_factory=set)  # أسماء الأدوار (نصوص)
+    permissions: Set[str] = field(default_factory=set)  # الصلاحيات الفعلية (نصوص)
     session_id: Optional[str] = None
     ip_address: Optional[str] = None
     login_time: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
@@ -157,7 +157,7 @@ class UserContext:
             permission_code = str(permission)
         
         # ✅ المدير العام لديه كل الصلاحيات
-        if self.is_super_admin:
+        if self.is_super_admin or "admin" in self.roles or "super_admin" in self.roles:
             return True
         
         # ✅ التحقق من الكاش

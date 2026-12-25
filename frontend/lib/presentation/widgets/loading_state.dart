@@ -10,18 +10,50 @@ class LoadingState extends StatelessWidget {
   final bool skeleton;
   final int skeletonLines;
 
+  /// نص اختياري يوضّح ما يجري تحميله.
+  final String? message;
+
   const LoadingState({
     super.key,
     this.skeleton = true,
     this.skeletonLines = 6,
+    this.message,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (!skeleton) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    return _SkeletonList(lines: skeletonLines);
+    final Widget body = skeleton
+        ? _SkeletonList(lines: skeletonLines)
+        : const Center(child: CircularProgressIndicator());
+
+    if (message == null || message!.isEmpty) return body;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppDimens.s4, AppDimens.s3, AppDimens.s4, 0),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: AppDimens.s2),
+              Text(
+                message!,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textMutedFor(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: body),
+      ],
+    );
   }
 }
 

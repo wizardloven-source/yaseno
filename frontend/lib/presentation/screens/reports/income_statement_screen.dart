@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:decimal/decimal.dart';
 import '../../../services/api_service.dart';
+import '../../../services/excel_export_service.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../../theme/app_colors.dart';
@@ -9,6 +10,8 @@ import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/ai_explain_button.dart';
 
 class IncomeStatementScreen extends StatefulWidget {
   const IncomeStatementScreen({super.key});
@@ -24,7 +27,7 @@ class _IncomeStatementScreenState extends State<IncomeStatementScreen> {
   Map<String, dynamic>? _reportData;
   bool _isLoading = false;
   String? _error;
-  String _currencySymbol = 'د.ع';
+  String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
 
   @override
   void initState() {
@@ -38,7 +41,7 @@ class _IncomeStatementScreenState extends State<IncomeStatementScreen> {
       final res = await _api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? 'د.ع');
+        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
       }
     } catch (_) {}
   }
@@ -115,12 +118,148 @@ class _IncomeStatementScreenState extends State<IncomeStatementScreen> {
     }
   }
 
+  // ===========================================================================
+  // تصدير Excel
+  // ===========================================================================
+
+  bool _isExporting = false;
+
+  Future<void> _exportExcel() async {
+    final data = _reportData;
+    if (data == null) {
+      AppToast.warning(context, 'لا توجد بيانات للتصدير');
+      return;
+    }
+
+    setState(() => _isExporting = true);
+    try {
+      final rows = <List<dynamic>>[];
+
+      /// إضافة بند إلى جدول التصدير
+      void addItem(String label, dynamic amount, {String indent = ''}) {
+        rows.add(['$indent$label', _num(amount).toDouble()]);
+      }
+
+      final sections = data['sections'];
+      if (sections is List && sections.isNotEmpty) {
+        for (final sec in sections) {
+          if (sec is! Map) continue;
+          final title = (sec['title'] ?? sec['name'] ?? '').toString();
+          if (title.isNotEmpty) {
+            rows.add([title, null]);
+          }
+          final items = sec['items'] ?? sec['accounts'];
+          if (items is List) {
+            for (final item in items) {
+              if (item is Map) {
+                final itemTitle =
+                    (item['name'] ?? item['account_name'] ?? '').toString();
+                addItem(itemTitle, item['amount'] ?? item['balance'],
+                    indent: '   ');
+              }
+            }
+          }
+          final total = sec['total'] ?? sec['amount'];
+          if (total != null) {
+            rows.add(['   إجمالي $title', _num(total).toDouble()]);
+          }
+        }
+      } else {
+        // البنية المسطحة
+        final revenue = data['revenue'] ?? data['incomes'];
+        if (!_isEmptySection(revenue)) {
+          addItem('الإيرادات', revenue);
+        }
+        final cogs = data['cogs'] ??
+            data['cost_of_goods_sold'] ??
+            data['cost_of_sales'];
+        if (!_isEmptySection(cogs)) {
+          addItem('تكلفة المبيعات', cogs);
+        }
+        final grossProfit = data['gross_profit'];
+        if (grossProfit != null) {
+          addItem('مجمل الربح', grossProfit);
+        }
+        final opEx = data['operating_expenses'] ??
+            data['expenses'] ??
+            data['admin_expenses'] ??
+            data['selling_expenses'];
+        if (!_isEmptySection(opEx)) {
+          addItem('المصروفات التشغيلية', opEx);
+        }
+        final operatingIncome =
+            data['operating_income'] ?? data['operating_profit'];
+        if (operatingIncome != null) {
+          addItem('الربح التشغيلي', operatingIncome);
+        }
+        final otherIncome = data['other_income'];
+        if (!_isEmptySection(otherIncome)) {
+          addItem('إيرادات أخرى', otherIncome);
+        }
+        final otherExpenses = data['other_expenses'];
+        if (!_isEmptySection(otherExpenses)) {
+          addItem('مصروفات أخرى', otherExpenses);
+        }
+      }
+
+      final netIncome = _num(data['net_income'] ?? data['net_profit']);
+      addItem('صافي الربح', netIncome);
+
+      final path = await ExcelExportService.instance.exportReport(
+        type: ExcelReportType.incomeStatement,
+        headers: const ['البند', 'المبلغ'],
+        rows: rows,
+        moneyColumns: const {1},
+        subtitle:
+            'من ${DateFormat('yyyy-MM-dd').format(_startDate)} إلى ${DateFormat('yyyy-MM-dd').format(_endDate)}',
+        fileNamePrefix: 'income_statement',
+        summary: {'صافي الربح': netIncome.toString()},
+      );
+
+      if (!mounted) return;
+      AppToast.success(context, '✅ تم تصدير قائمة الدخل\n$path');
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, '❌ فشل التصدير: ${ErrorUtils.sanitize(e)}');
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('قائمة الدخل'),
         centerTitle: true,
+        actions: [
+          AiExplainButton(
+            compact: true,
+            recordKind: 'report',
+            label: 'اشرح قائمة الدخل',
+            question: 'اشرح هذه القائمة: مصادر الإيراد، أكبر بنود المصروف، '
+                'وماذا يعني صافي الربح أو الخسارة.',
+            summaryBuilder: () => <String, dynamic>{
+              'report': 'قائمة الدخل',
+              'from_date': DateFormat('yyyy-MM-dd').format(_startDate),
+              'to_date': DateFormat('yyyy-MM-dd').format(_endDate),
+              'data': _reportData ?? const <String, dynamic>{},
+            },
+          ),
+          Tooltip(
+            message: 'تصدير إلى Excel',
+            child: IconButton(
+              icon: _isExporting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.file_download_outlined),
+              onPressed: _isExporting ? null : _exportExcel,
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -279,10 +418,14 @@ class _IncomeStatementScreenState extends State<IncomeStatementScreen> {
         rows.add(Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('$name'),
+              Expanded(
+                child: Text('$name',
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              const SizedBox(width: AppDimens.s3),
               Text(_fmtAmt(amount),
+                  textAlign: TextAlign.end,
                   style: TextStyle(
                       fontWeight: FontWeight.bold, color: _sectionColor(type))),
             ],
@@ -338,11 +481,16 @@ class _IncomeStatementScreenState extends State<IncomeStatementScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(title,
-                    style: AppTextStyles.titleMedium.copyWith(color: color)),
+                Expanded(
+                  child: Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.titleMedium.copyWith(color: color)),
+                ),
+                const SizedBox(width: AppDimens.s3),
                 Text(_fmtAmt(total),
+                    textAlign: TextAlign.end,
                     style: TextStyle(
                         fontSize: 14, fontWeight: FontWeight.bold, color: color)),
               ],
@@ -351,10 +499,14 @@ class _IncomeStatementScreenState extends State<IncomeStatementScreen> {
             ...entries.map((e) => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(e.$1),
+                      Expanded(
+                        child: Text(e.$1,
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                      const SizedBox(width: AppDimens.s3),
                       Text(_fmtAmt(e.$2),
+                          textAlign: TextAlign.end,
                           style: const TextStyle(fontWeight: FontWeight.bold)),
                     ],
                   ),
@@ -370,11 +522,15 @@ class _IncomeStatementScreenState extends State<IncomeStatementScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label,
-              style: TextStyle(
-                  fontSize: isSub ? 15 : 16, fontWeight: FontWeight.bold)),
+          Expanded(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: isSub ? 15 : 16, fontWeight: FontWeight.bold)),
+          ),
+          const SizedBox(width: AppDimens.s3),
           Text(_fmtAmt(value),
               style: TextStyle(
                   fontSize: isSub ? 15 : 16,

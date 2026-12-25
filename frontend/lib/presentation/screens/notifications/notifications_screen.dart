@@ -5,6 +5,7 @@ import '../../../utils/error_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
+import '../../widgets/app_toast.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -91,18 +92,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _unreadCount = 0;
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم تحديد الكل كمقروء'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        AppToast.success(context, 'تم تحديد الكل كمقروء');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger),
-        );
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -244,7 +238,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       leading: Stack(
         children: [
           CircleAvatar(
-            backgroundColor: _notifColor(type).withOpacity(0.1),
+            backgroundColor: _notifColor(type).withValues(alpha: 0.1),
             child: Icon(_notifIcon(type), color: _notifColor(type), size: 20),
           ),
           if (!read)
@@ -277,7 +271,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             message,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 12,
               color: AppColors.textSecondary,
             ),
@@ -285,7 +279,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           const SizedBox(height: 2),
           Text(
             _formatTimestamp(timestamp),
-            style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+            style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
           ),
         ],
       ),

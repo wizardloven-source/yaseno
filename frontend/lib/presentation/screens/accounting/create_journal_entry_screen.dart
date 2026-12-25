@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:decimal/decimal.dart';
 import '../../providers/accounting_provider.dart';
+import '../../../services/ai_draft_bridge.dart';
 import '../../../services/api_service.dart';
 import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
+import '../../widgets/app_toast.dart';
 
 class CreateJournalEntryScreen extends StatefulWidget {
   const CreateJournalEntryScreen({super.key});
@@ -26,6 +29,7 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
   DateTime _selectedDate = DateTime.now();
   List<JournalLineData> _lines = [];
   bool _isSaving = false;
+  bool _isLoadingTemplate = false;
   Map<String, dynamic>? _currentPeriod;
   bool _dateOutsidePeriod = false;
 
@@ -39,8 +43,71 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
     _dateController.text = DateFormat('yyyy-MM-dd').format(_selectedDate);
     _addLine();
     _addLine();
+    // مسودة قادمة من «المساعد الذكي» — تُعبَّأ مرة واحدة فقط، ثم تُستهلك.
+    _applyAiDraft();
     _loadAccounts();
     _loadFiscalPeriods();
+  }
+
+  // ── مسودة المساعد الذكي ──────────────────────────────────────────────
+  /// تعبئة أطراف القيد من مسودة المساعد (إن وُجدت). لا تُرحَّل شيئاً:
+  /// الترحيل يبقى يدوياً عبر «حفظ القيد». المسودة تُستهلك مرة واحدة.
+  void _applyAiDraft() {
+    final draft = AiDraftBridge.instance.take();
+    if (draft == null) return;
+
+    final description = draft.description.trim().isNotEmpty
+        ? draft.description.trim()
+        : draft.notes.trim();
+    if (description.isNotEmpty) _descriptionController.text = description;
+
+    if (draft.date.trim().isNotEmpty) {
+      final parsed = DateTime.tryParse(draft.date.trim());
+      if (parsed != null) {
+        _selectedDate = parsed;
+        _dateController.text = DateFormat('yyyy-MM-dd').format(parsed);
+      }
+    }
+
+    if (draft.sides.isEmpty) return;
+
+    for (final line in _lines) {
+      line.dispose();
+    }
+    _lines = <JournalLineData>[];
+    for (final side in draft.sides) {
+      final line = JournalLineData();
+      line.accountCode = side.accountCode.trim();
+      line.debit = _toDecimal(side.debit);
+      line.credit = _toDecimal(side.credit);
+      line.debitController.text = line.debit == Decimal.zero
+          ? ''
+          : line.debit.toString();
+      line.creditController.text = line.credit == Decimal.zero
+          ? ''
+          : line.credit.toString();
+      final note = side.description.trim().isNotEmpty
+          ? side.description.trim()
+          : side.accountName.trim();
+      line.description = note;
+      line.descriptionController.text = note;
+      _lines.add(line);
+    }
+    if (_lines.isEmpty) _lines.add(JournalLineData());
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      AppToast.info(
+        context,
+        'تم تحميل مسودة قيد من المساعد الذكي — راجع الأطراف والتوازن ثم احفظ',
+        details: 'لن يُرحَّل القيد إلا بعد ضغط «حفظ القيد».',
+      );
+    });
+  }
+
+  static Decimal _toDecimal(double value) {
+    if (value == 0) return Decimal.zero;
+    return Decimal.parse(value.toString());
   }
 
   @override
@@ -55,6 +122,31 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
 
   Future<void> _loadAccounts() async {
     await context.read<AccountingProvider>().loadAccounts();
+  }
+
+  /// اختصارات لوحة المفاتيح المكتبية
+  void _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return;
+    final isCtrl = HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+    final key = event.logicalKey;
+
+    if (isCtrl && key == LogicalKeyboardKey.keyS) {
+      if (!_isSaving) _save(post: false);
+      return;
+    }
+    if (key == LogicalKeyboardKey.f9) {
+      if (!_isSaving && _isBalanced) _save(post: true);
+      return;
+    }
+    if (key == LogicalKeyboardKey.f2 ||
+        (isCtrl && key == LogicalKeyboardKey.enter)) {
+      _addLine();
+      return;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      Navigator.maybePop(context);
+    }
   }
 
   Future<void> _loadFiscalPeriods() async {
@@ -140,12 +232,7 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
 
   void _removeLine(int index) {
     if (_lines.length <= 2) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يجب أن يكون هناك سطرين على الأقل'),
-          backgroundColor: AppColors.warning,
-        ),
-      );
+      AppToast.warning(context, 'يجب أن يكون هناك سطرين على الأقل');
       return;
     }
     
@@ -172,18 +259,136 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
     }
   }
 
+  // ===========================================================================
+  // قوالب القيود — حفظ واستيراد
+  // ===========================================================================
+
+  /// حفظ القيد الحالي كقالب قابل لإعادة الاستخدام
+  Future<void> _saveAsTemplate() async {
+    if (!_isBalanced) {
+      AppToast.error(context, '❌ لا يمكن حفظ قالب غير متوازن\nمدين: ${_totalDebit.toStringAsFixed(2)}\n' 'دائن: ${_totalCredit.toStringAsFixed(2)}');
+      return;
+    }
+
+    // التحقق من اكتمال الحسابات قبل الحفظ
+    final hasEmptyAccount = _lines.any((line) => line.accountCode.isEmpty);
+    if (hasEmptyAccount) {
+      AppToast.warning(context, '❌ الرجاء اختيار الحساب في جميع الأسطر قبل الحفظ كقالب');
+      return;
+    }
+
+    final result = await showDialog<Map<String, String?>>(
+      context: context,
+      builder: (dialogContext) => _TemplateNameDialog(
+        initialName: _descriptionController.text.trim(),
+      ),
+    );
+
+    if (result == null || !mounted) return;
+
+    final name = result['name'] ?? '';
+    if (name.isEmpty) return;
+
+    setState(() => _isSaving = true);
+    try {
+      final lines = _lines
+          .map((line) => {
+                'account_code': line.accountCode,
+                'debit': line.debit.toString(),
+                'credit': line.credit.toString(),
+                if (line.description.isNotEmpty) 'description': line.description,
+              })
+          .toList();
+
+      await _api.createJournalTemplate(
+        name: name,
+        description: result['description'],
+        category: result['category'],
+        requireBalance: true,
+        lines: lines,
+      );
+
+      if (!mounted) return;
+      AppToast.success(context, '✅ تم حفظ القالب: $name');
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, '❌ فشل حفظ القالب: ${ErrorUtils.sanitize(e)}');
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  /// استيراد قالب قيد وتعئبة الأسطر به
+  Future<void> _importTemplate() async {
+    setState(() => _isLoadingTemplate = true);
+
+    List<Map<String, dynamic>> templates = [];
+    try {
+      templates = await _api.getJournalTemplates();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoadingTemplate = false);
+        AppToast.error(context, '❌ فشل جلب القوالب: ${ErrorUtils.sanitize(e)}');
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _isLoadingTemplate = false);
+
+    if (templates.isEmpty) {
+      AppToast.warning(context, 'لا توجد قوالب محفوظة. أنشئ قالباً أولاً بزر «حفظ كقالب».');
+      return;
+    }
+
+    final selected = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => _TemplatePickerDialog(templates: templates),
+    );
+
+    if (selected == null || !mounted) return;
+
+    final templateLines = (selected['lines'] as List?) ?? [];
+    if (templateLines.isEmpty) {
+      AppToast.warning(context, '⚠️ القالب المحدد لا يحتوي على أسطر');
+      return;
+    }
+
+    // استبدال الأسطر الحالية بأسطر القالب
+    setState(() {
+      for (final line in _lines) {
+        line.dispose();
+      }
+      _lines = templateLines.map((raw) {
+        final map = Map<String, dynamic>.from(raw as Map);
+        final line = JournalLineData();
+        line.accountCode = (map['account_code'] ?? '').toString();
+        line.debit = parseMoney(map['debit']?.toString()) ?? Decimal.zero;
+        line.credit = parseMoney(map['credit']?.toString()) ?? Decimal.zero;
+        line.description = (map['description'] ?? '').toString();
+        line.debitController.text =
+            line.debit > Decimal.zero ? line.debit.toString() : '';
+        line.creditController.text =
+            line.credit > Decimal.zero ? line.credit.toString() : '';
+        line.descriptionController.text = line.description;
+        return line;
+      }).toList();
+
+      // تعبئة البيان من وصف القالب إن كان الحقل فارغاً
+      if (_descriptionController.text.trim().isEmpty) {
+        _descriptionController.text =
+            (selected['description'] ?? selected['name'] ?? '').toString();
+      }
+    });
+
+    AppToast.success(context, '✅ تم استيراد «${selected['name']}» — عدّل المبالغ ثم احفظ القيد');
+  }
+
   Future<void> _save({bool post = false}) async {
     if (!_formKey.currentState!.validate()) return;
 
     if (!_isBalanced) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '❌ القيد غير متوازن\nمدين: ${_totalDebit.toStringAsFixed(2)}\nدائن: ${_totalCredit.toStringAsFixed(2)}',
-          ),
-          backgroundColor: AppColors.danger,
-        ),
-      );
+      AppToast.error(context, '❌ القيد غير متوازن\nمدين: ${_totalDebit.toStringAsFixed(2)}\nدائن: ${_totalCredit.toStringAsFixed(2)}');
       return;
     }
 
@@ -206,28 +411,13 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
 
       if (success && mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(post ? '✅ تم إنشاء وترحيل القيد بنجاح' : '✅ تم حفظ القيد كمسودة'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        AppToast.success(context, post ? '✅ تم إنشاء وترحيل القيد بنجاح' : '✅ تم حفظ القيد كمسودة');
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ فشل في حفظ القيد: ${ErrorUtils.sanitize(context.read<AccountingProvider>().error)}'),
-            backgroundColor: AppColors.danger,
-          ),
-        );
+        AppToast.error(context, '❌ فشل في حفظ القيد: ${ErrorUtils.sanitize(context.read<AccountingProvider>().error)}');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ ${ErrorUtils.sanitize(e)}'),
-            backgroundColor: AppColors.danger,
-          ),
-        );
+        AppToast.error(context, '❌ ${ErrorUtils.sanitize(e)}');
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -240,10 +430,40 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
       appBar: AppBar(
         title: const Text('قيد يومي جديد'),
         elevation: 0,
+        actions: [
+          Tooltip(
+            message: 'استيراد من قالب محفوظ',
+            child: TextButton.icon(
+              onPressed: (_isSaving || _isLoadingTemplate) ? null : _importTemplate,
+              icon: _isLoadingTemplate
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.download_outlined),
+              label: const Text('استيراد من قالب'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'حفظ الأسطر الحالية كقالب لإعادة استخدامها',
+            child: TextButton.icon(
+              onPressed: _isSaving ? null : _saveAsTemplate,
+              icon: const Icon(Icons.bookmark_add_outlined),
+              label: const Text('حفظ كقالب'),
+            ),
+          ),
+          const SizedBox(width: 16),
+        ],
       ),
-      body: Form(
-        key: _formKey,
-        child: Column(
+      body: KeyboardListener(
+        focusNode: FocusNode(),
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: Form(
+          key: _formKey,
+          child: Column(
           children: [
             Expanded(
               child: ListView(
@@ -267,10 +487,10 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
                     },
                   ),
                   if (_dateOutsidePeriod)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
                       child: Row(
-                        children: const [
+                        children: [
                           Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 18),
                           SizedBox(width: 6),
                           Expanded(
@@ -335,45 +555,52 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
             
             Container(
               padding: const EdgeInsets.all(AppDimens.s3),
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: AppColors.cardBackground,
                 boxShadow: AppDimens.cardShadow,
               ),
               child: Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: _isSaving ? null : () => _save(post: false),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Tooltip(
+                      message: 'حفظ كمسودة  (Ctrl+S)',
+                      child: OutlinedButton(
+                        onPressed: _isSaving ? null : () => _save(post: false),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        child: const Text('حفظ كمسودة'),
                       ),
-                      child: const Text('حفظ كمسودة'),
                     ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
-                    child: ElevatedButton(
-                      onPressed: _isSaving ? null : () => _save(post: true),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        backgroundColor: _isBalanced ? AppColors.success : Colors.grey,
+                    child: Tooltip(
+                      message: 'حفظ وترحيل  (F9)',
+                      child: ElevatedButton(
+                        onPressed: _isSaving ? null : () => _save(post: true),
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          backgroundColor: _isBalanced ? AppColors.success : Colors.grey,
+                        ),
+                        child: _isSaving
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('حفظ وترحيل'),
                       ),
-                      child: _isSaving
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Text('حفظ وترحيل'),
                     ),
                   ),
                 ],
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -412,7 +639,7 @@ class _CreateJournalEntryScreenState extends State<CreateJournalEntryScreen> {
             Consumer<AccountingProvider>(
               builder: (context, provider, child) {
                 return DropdownButtonFormField<String>(
-                  value: line.accountCode.isNotEmpty ? line.accountCode : null,
+                  initialValue: line.accountCode.isNotEmpty ? line.accountCode : null,
                   decoration: const InputDecoration(
                     labelText: 'الحساب',
                     border: OutlineInputBorder(),
@@ -588,5 +815,197 @@ class JournalLineData {
     debitController.dispose();
     creditController.dispose();
     descriptionController.dispose();
+  }
+}
+
+// =============================================================================
+// حوارات قوالب القيود
+// =============================================================================
+
+/// حوار إدخال اسم القالب ووصفه وتصنيفه
+class _TemplateNameDialog extends StatefulWidget {
+  const _TemplateNameDialog({this.initialName});
+
+  final String? initialName;
+
+  @override
+  State<_TemplateNameDialog> createState() => _TemplateNameDialogState();
+}
+
+class _TemplateNameDialogState extends State<_TemplateNameDialog> {
+  late final TextEditingController _nameController;
+  final TextEditingController _descriptionController = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+
+  static const List<String> _categories = <String>[
+    'رواتب',
+    'إهلاك',
+    'تسويات',
+    'مصروفات',
+    'إيرادات',
+    'أخرى',
+  ];
+
+  String? _selectedCategory;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName ?? '');
+    _selectedCategory = _categories.first;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('حفظ كقالب'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _nameController,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'اسم القالب',
+                hintText: 'مثال: قيد الرواتب الشهرية',
+                border: OutlineInputBorder(),
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'الرجاء إدخال اسم القالب';
+                }
+                if (value.trim().length < 2) {
+                  return 'الاسم يجب أن يكون حرفين على الأقل';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _selectedCategory,
+              decoration: const InputDecoration(
+                labelText: 'التصنيف',
+                border: OutlineInputBorder(),
+              ),
+              items: _categories
+                  .map((c) => DropdownMenuItem<String>(value: c, child: Text(c)))
+                  .toList(),
+              onChanged: (value) => setState(() => _selectedCategory = value),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _descriptionController,
+              decoration: const InputDecoration(
+                labelText: 'وصف مختصر (اختياري)',
+                border: OutlineInputBorder(),
+              ),
+              maxLines: 2,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(context, <String, String?>{
+              'name': _nameController.text.trim(),
+              'description': _descriptionController.text.trim(),
+              'category': _selectedCategory,
+            });
+          },
+          child: const Text('حفظ'),
+        ),
+      ],
+    );
+  }
+}
+
+/// حوار اختيار قالب من القوالب المحفوظة
+class _TemplatePickerDialog extends StatefulWidget {
+  const _TemplatePickerDialog({required this.templates});
+
+  final List<Map<String, dynamic>> templates;
+
+  @override
+  State<_TemplatePickerDialog> createState() => _TemplatePickerDialogState();
+}
+
+class _TemplatePickerDialogState extends State<_TemplatePickerDialog> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = widget.templates.where((tpl) {
+      if (_query.isEmpty) return true;
+      final name = (tpl['name'] ?? '').toString();
+      final category = (tpl['category'] ?? '').toString();
+      return name.contains(_query) || category.contains(_query);
+    }).toList();
+
+    return AlertDialog(
+      title: const Text('استيراد من قالب'),
+      content: SizedBox(
+        width: 520,
+        height: 420,
+        child: Column(
+          children: [
+            TextField(
+              decoration: const InputDecoration(
+                hintText: 'بحث بالاسم أو التصنيف…',
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              onChanged: (value) => setState(() => _query = value.trim()),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: filtered.isEmpty
+                  ? const Center(child: Text('لا توجد قوالب مطابقة'))
+                  : ListView.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final tpl = filtered[index];
+                        final lines = (tpl['lines'] as List?)?.length ?? 0;
+                        final name = (tpl['name'] ?? '').toString();
+                        final category = (tpl['category'] ?? '').toString();
+                        return ListTile(
+                          leading: const Icon(Icons.bookmark_outline),
+                          title: Text(name),
+                          subtitle: Text(
+                            category.isEmpty
+                                ? '$lines سطر'
+                                : '$category • $lines سطر',
+                          ),
+                          onTap: () => Navigator.pop(context, tpl),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+      ],
+    );
   }
 }

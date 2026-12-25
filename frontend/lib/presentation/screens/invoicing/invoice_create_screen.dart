@@ -359,7 +359,8 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
               const SizedBox(height: 12),
               _buildDateField(isDark),
               const SizedBox(height: 20),
-              Text('بنود الفاتورة', style: AppTextStyles.titleMedium),
+              Text('بنود الفاتورة',
+                  style: AppTextStyles.titleMediumFor(context)),
               const SizedBox(height: 8),
               _buildItemsTable(isDark),
               const SizedBox(height: 8),
@@ -427,7 +428,12 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
               border: Border.all(color: Theme.of(context).colorScheme.outline),
               borderRadius: BorderRadius.circular(AppDimens.radiusInput),
               color: Theme.of(context).colorScheme.surface,
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 8, offset: const Offset(0, 2))],
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withValues(alpha: 0.1),
+                blurRadius: 8,
+                offset: const Offset(0, 2))
+          ],
             ),
             child: ListView.builder(
               shrinkWrap: true,
@@ -438,10 +444,18 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
                 final isSelected = c['id']?.toString() == _selectedCustomerId;
                 return ListTile(
                   dense: true,
-                  leading: Icon(Icons.person, size: 20, color: isSelected ? AppColors.primary : null),
+                  leading: Icon(Icons.person,
+                      size: 20,
+                      color: isSelected
+                          ? AppColors.primaryTextFor(context)
+                          : null),
                   title: Text(c['name'] ?? '', style: TextStyle(fontSize: 13, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal, color: Theme.of(context).colorScheme.onSurface)),
                   subtitle: Text('${c['code'] ?? ''} ${c['phone'] != null ? "- ${c['phone']}" : ''}', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                  trailing: isSelected ? Icon(Icons.check, size: 18, color: AppColors.primary) : null,
+                  trailing: isSelected
+                      ? Icon(Icons.check,
+                          size: 18,
+                          color: AppColors.primaryTextFor(context))
+                      : null,
                   onTap: () => _selectCustomer(c),
                 );
               },
@@ -533,7 +547,7 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
   Widget _buildItemsTable(bool isDark) {
     final headerBg = isDark ? const Color(0xFF1A2744) : AppColors.primaryContainer;
     final headerFg = isDark ? Colors.white : AppColors.primary;
-    final borderColor = Theme.of(context).colorScheme.outline.withOpacity(0.3);
+    final borderColor = Theme.of(context).colorScheme.outline.withValues(alpha: 0.45);
     final isWide = MediaQuery.of(context).size.width > 700;
 
     return Card(
@@ -687,7 +701,12 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
                 border: Border.all(color: Theme.of(context).colorScheme.outline),
                 borderRadius: BorderRadius.circular(6),
                 color: Theme.of(context).colorScheme.surface,
-                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 2))],
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withValues(alpha: 0.1),
+                blurRadius: 6,
+                offset: const Offset(0, 2))
+          ],
               ),
               margin: const EdgeInsets.only(top: 2, bottom: 4),
               child: ListView.builder(
@@ -750,18 +769,32 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
   }
 
   Widget _buildEmptyRow(bool isDark, Color borderColor) {
+    final accent = AppColors.primaryTextFor(context);
     return GestureDetector(
       onTap: _addLine,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: borderColor))),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.add_circle_outline, size: 16, color: AppColors.primary.withOpacity(0.6)),
-            const SizedBox(width: 4),
-            Text('اضغط لإضافة بند', style: TextStyle(fontSize: 11, color: AppColors.primary.withOpacity(0.6))),
-          ],
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: borderColor)),
+            color: accent.withValues(alpha: isDark ? 0.14 : 0.08),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.add_circle_outline, size: 17, color: accent),
+              const SizedBox(width: 6),
+              Text(
+                'اضغط لإضافة بند',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -770,8 +803,9 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
   Widget _buildTableFooter(bool isDark) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final surfaceVariant = Theme.of(context).colorScheme.onSurfaceVariant;
+    final totalAccent = AppColors.totalAccentFor(context);
     return Container(
-      color: isDark ? const Color(0xFF0D1117) : Colors.grey.shade50,
+      color: isDark ? AppColors.darkSurfaceSunken : Colors.grey.shade50,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       child: Row(
         children: [
@@ -781,7 +815,7 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
               children: [
                 Text('المجموع: ${formatMoney(_subtotal)}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: onSurface)),
                 Text('الضريبة (${_taxRate.toStringAsFixed(0)}%): ${formatMoney(_tax)}', style: TextStyle(fontSize: 11, color: surfaceVariant)),
-                Text('الإجمالي: ${formatMoney(_total)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                Text('الإجمالي: ${formatMoney(_total)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: totalAccent)),
               ],
             ),
           ),
@@ -791,6 +825,7 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
   }
 
   Widget _buildAddLineButton() {
+    final accent = AppColors.primaryTextFor(context);
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton.icon(
@@ -799,7 +834,9 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
         label: const Text('إضافة بند'),
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(vertical: 10),
-          side: BorderSide(color: AppColors.primary.withOpacity(0.5)),
+          foregroundColor: accent,
+          side: BorderSide(color: accent.withValues(alpha: 0.65), width: 1.2),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -825,8 +862,19 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: isBold ? AppTextStyles.titleMedium : AppTextStyles.bodyLarge),
-          Text(formatMoneyCurrency(value, currency: _currency), style: isBold ? AppTextStyles.moneyLarge : AppTextStyles.moneyMedium),
+          Text(
+            label,
+            style: isBold
+                ? AppTextStyles.titleMediumFor(context)
+                : AppTextStyles.bodyLargeFor(context),
+          ),
+          Text(
+            formatMoneyCurrency(value, currency: _currency),
+            style: isBold
+                ? AppTextStyles.moneyLargeFor(context)
+                    .copyWith(color: AppColors.totalAccentFor(context))
+                : AppTextStyles.moneyMediumFor(context),
+          ),
         ],
       ),
     );

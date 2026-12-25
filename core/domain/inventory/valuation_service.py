@@ -93,7 +93,13 @@ class InventoryValuationService:
         entity: EntityId,
         as_of_date: date
     ) -> List[StockMovement]:
-        """جلب جميع الحركات حتى تاريخ معين"""
+        """جلب جميع الحركات حتى نهاية يوم تاريخ معين.
+
+        يُمرَّر حدّ نهاية اليوم كوقت ساذج (naive) بتوقيت العمل المحلي؛
+        وطبقة التخزين هي التي تُطابقه مع عمود `movement_date` الواعي
+        بالمنطقة الزمنية (timestamptz). إبقاء هذا الحدّ ساذجاً يحفظ عقد
+        الواجهة كما هو، ويترك مسؤولية المنطقة الزمنية لمكان واحد.
+        """
         return self._movement_repo.get_by_date_range(
             entity=entity,
             from_date=datetime.min,

@@ -101,6 +101,7 @@ def _model_to_domain(model: PurchaseOrderModel) -> PurchaseOrder:
         site_name=model.site_name,
         currency=model.currency,
         payment_terms=payment_terms,
+        reference=getattr(model, 'reference', None) or "",
         lines=lines,
         notes=model.notes or "",
         status=status,
@@ -148,6 +149,7 @@ def _domain_to_model(order: PurchaseOrder) -> PurchaseOrderModel:
         site_name=order.site_name,
         currency=order.currency,
         payment_terms=payment_terms,
+        reference=order.reference or None,
         subtotal=order.subtotal.amount,
         total_amount=order.total.amount,
         status=status,
@@ -220,6 +222,7 @@ class PostgresPurchaseOrderRepository(IPurchaseOrderRepository):
                 site_name=order.site_name,
                 currency=order.currency,
                 payment_terms=order.payment_terms.value,
+                reference=order.reference or None,
                 subtotal=order.subtotal.amount,
                 total_amount=order.total.amount,
                 notes=order.notes,
@@ -500,7 +503,7 @@ class PostgresPurchaseOrderRepository(IPurchaseOrderRepository):
             PurchaseOrderNumber: رقم أمر الشراء التالي
         """
         result = self._session.execute(
-            text("""
+            text(r"""
                 SELECT MAX(CAST(SUBSTRING(number FROM '\d+$') AS INTEGER))
                 FROM purchase_orders 
                 WHERE number LIKE :prefix_pattern

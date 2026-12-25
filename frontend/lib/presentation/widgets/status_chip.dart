@@ -11,6 +11,8 @@ enum AppStatus {
   confirmed('confirmed', 'مؤكّد', AppColors.success),
   posted('posted', 'مرحّل', AppColors.primaryLight),
   completed('completed', 'مكتمل', AppColors.success),
+  partiallyReceived('partially_received', 'مستلم جزئياً', AppColors.warningLight),
+  fullyReceived('fully_received', 'مستلم كاملاً', AppColors.success),
   cancelled('cancelled', 'ملغي', AppColors.textMuted),
   rejected('rejected', 'مرفوض', AppColors.error),
   returned('returned', 'مُرجع', AppColors.secondary),
@@ -38,10 +40,14 @@ class StatusChip extends StatelessWidget {
   final String status;
   final double height;
 
+  /// نسخة مضغوطة (20px) تُستخدم داخل بطاقات القوائم لمنع أي تجاوز عمودي.
+  final bool dense;
+
   const StatusChip({
     super.key,
     required this.status,
     this.height = 24,
+    this.dense = false,
   });
 
   /// يطابق نص الحالة مع [AppStatus] ويُرجِع التوافق، أو حالة افتراضية.
@@ -50,7 +56,56 @@ class StatusChip extends StatelessWidget {
     for (final s in AppStatus.values) {
       if (s.code == normalized) return s;
     }
+    // مرادفات عربية/إنجليزية شائعة من الخادم.
+    switch (normalized) {
+      case 'مرحّل':
+      case 'مرحلة':
+        return AppStatus.posted;
+      case 'مسودة':
+        return AppStatus.draft;
+      case 'ملغاة':
+      case 'ملغي':
+        return AppStatus.cancelled;
+      case 'received':
+      case 'مستلم':
+      case 'مستلم كاملاً':
+        return AppStatus.fullyReceived;
+      case 'مستلم جزئياً':
+      case 'مستلم جزئيا':
+        return AppStatus.partiallyReceived;
+      case 'confirmed':
+      case 'مؤكد':
+      case 'مؤكّد':
+        return AppStatus.confirmed;
+    }
     return AppStatus.pending;
+  }
+
+  /// لون الحالة وفق وضع السمة الحالي (فاتح/داكن).
+  static Color _colorFor(BuildContext context, AppStatus s) {
+    switch (s) {
+      case AppStatus.draft:
+        return AppColors.textMutedFor(context);
+      case AppStatus.submitted:
+      case AppStatus.pending:
+      case AppStatus.partiallyReceived:
+        return AppColors.warningFor(context);
+      case AppStatus.approved:
+      case AppStatus.confirmed:
+      case AppStatus.completed:
+      case AppStatus.fullyReceived:
+        return AppColors.successFor(context);
+      case AppStatus.posted:
+        return AppColors.primaryTextFor(context);
+      case AppStatus.cancelled:
+      case AppStatus.reversed:
+        return AppColors.textMutedFor(context);
+      case AppStatus.rejected:
+      case AppStatus.failed:
+        return AppColors.dangerFor(context);
+      case AppStatus.returned:
+        return AppColors.infoFor(context);
+    }
   }
 
   static IconData _iconFor(AppStatus s) {
@@ -62,6 +117,10 @@ class StatusChip extends StatelessWidget {
       case AppStatus.approved:
       case AppStatus.confirmed:
         return Icons.check_circle_outline;
+      case AppStatus.fullyReceived:
+        return Icons.inventory_2_outlined;
+      case AppStatus.partiallyReceived:
+        return Icons.incomplete_circle_outlined;
       case AppStatus.cancelled:
       case AppStatus.rejected:
       case AppStatus.failed:
@@ -78,28 +137,30 @@ class StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = _match(status);
-    final Color chipColor = s.color;
+    final Color chipColor = _colorFor(context, s);
     final Color textColor = chipColor;
     final Color bg = chipColor.withValues(alpha: 0.12);
+    final double h = dense ? 20 : height;
 
     return Container(
-      height: height,
+      height: h,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(height / 2),
+        borderRadius: BorderRadius.circular(h / 2),
         border: Border.all(color: chipColor.withValues(alpha: 0.4), width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(_iconFor(s), size: 12, color: textColor),
+          Icon(_iconFor(s), size: dense ? 10 : 12, color: textColor),
           const SizedBox(width: 4),
           Text(
             s.arabicLabel,
             style: AppTextStyles.labelSmall.copyWith(
               color: textColor,
               fontWeight: FontWeight.w700,
+              fontSize: dense ? 10 : null,
             ),
           ),
         ],

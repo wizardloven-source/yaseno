@@ -5,6 +5,7 @@ import '../../../services/api_service.dart';
 import '../../../utils/error_utils.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../../presentation/widgets/app_toast.dart';
 
 class ImportWizardScreen extends StatefulWidget {
   const ImportWizardScreen({super.key});
@@ -67,12 +68,10 @@ class _ImportWizardScreenState extends State<ImportWizardScreen> {
       });
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('تم إنشاء الدفعة')));
+      AppToast.success(context, 'تم إنشاء الدفعة');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      AppToast.success(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -129,7 +128,10 @@ class _ImportWizardScreenState extends State<ImportWizardScreen> {
                 : _error != null
                     ? Center(child: Text(_error!, style: const TextStyle(color: Colors.red)))
                     : _batches.isEmpty
-                        ? const EmptyState(message: 'لا دفعات استيراد')
+                        ? const EmptyState(
+                            icon: Icons.upload_file,
+                            title: 'لا دفعات استيراد',
+                          )
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.builder(

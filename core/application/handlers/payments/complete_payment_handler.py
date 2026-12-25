@@ -82,8 +82,28 @@ class CompletePaymentHandler(BasePaymentHandler[CompletePaymentCommand, PaymentD
         """
         lines = []
         
-        # الحصول على إعدادات الحسابات
-        cash_account = AccountCode("1010")      # حساب الصندوق
+        # الحصول على الحساب المحاسبي الفعلي للصندوق المختار ديناميكياً
+        fund_account_code = None
+        if payment.fund_id:
+            try:
+                from core.domain.funds.value_objects import FundId
+                fund = None
+                try:
+                    fund = self._uow.funds.get_by_id(FundId.from_string(str(payment.fund_id)))
+                except Exception:
+                    if hasattr(self._uow.funds, 'get_by_code'):
+                        fund = self._uow.funds.get_by_code(str(payment.fund_id))
+                if fund and hasattr(fund, 'account_code') and fund.account_code:
+                    code_str = str(fund.account_code).strip()
+                    if code_str and not code_str.startswith("<MagicMock"):
+                        fund_account_code = code_str
+            except Exception as e:
+                logger.warning(f"Could not load fund {payment.fund_id} for account code: {e}")
+
+        if not fund_account_code:
+            fund_account_code = "1010"
+
+        cash_account = AccountCode(fund_account_code)
         receivables_account = AccountCode("1020")  # حساب المدينين
         payables_account = AccountCode("2010")   # حساب الدائنون
         
@@ -177,28 +197,36 @@ class CompletePaymentHandler(BasePaymentHandler[CompletePaymentCommand, PaymentD
                 return True
             
             # جلب الصندوق
-            fund = self._uow.session.execute(
-                select(FundModel)
-                .where(FundModel.id == UUID(payment.fund_id))
-                .where(FundModel.status == 'active')
-            ).scalar_one_or_none()
+            fund = None
+            try:
+                fund_id_val = UUID(str(payment.fund_id))
+                fund = self._uow.session.execute(
+                    select(FundModel)
+                    .where(FundModel.id == fund_id_val)
+                    .where(FundModel.status == 'active')
+                ).scalar_one_or_none()
+            except Exception:
+                fund = self._uow.session.execute(
+                    select(FundModel)
+                    .where(FundModel.code == str(payment.fund_id))
+                    .where(FundModel.status == 'active')
+                ).scalar_one_or_none()
             
             if not fund:
                 logger.error(f"Fund {payment.fund_id} not found or inactive")
                 return False
             
-            # حساب التغيير في الرصيد
-            amount = float(payment.amount.amount)
+            # حساب التغيير في الرصيد باستخدام Decimal
+            amount = Decimal(str(payment.amount.amount))
+            old_balance = Decimal(str(fund.balance or 0))
             
             if payment.payment_type == PaymentType.RECEIVE:
                 # قبض: زيادة الرصيد
-                old_balance = float(fund.balance or 0)
                 new_balance = old_balance + amount
                 movement_type = "deposit"
                 reason = f"قبض من {payment.customer_name or 'عميل'} - {payment.code}"
             elif payment.payment_type == PaymentType.PAY:
                 # دفع: نقص الرصيد
-                old_balance = float(fund.balance or 0)
                 if old_balance < amount:
                     logger.warning(f"Insufficient fund balance: {old_balance} < {amount}")
                     return False

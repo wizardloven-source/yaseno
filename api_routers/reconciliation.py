@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, status
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, timedelta
 from datetime import date as date_type
 from typing import Optional
@@ -468,19 +468,47 @@ async def run_fx_revaluation(request: RevaluationRequest, current_user: dict = D
             summary = []
             skipped = []
             for r in rows:
-                balance = Decimal(str(r["debit"])) - Decimal(str(r["credit"]))
+                foreign_balance = Decimal(str(r["debit"])) - Decimal(str(r["credit"]))
                 account_type = r["account_type"]
                 if account_type in ("liability", "equity", "revenue"):
-                    balance = -balance
-                if abs(balance) < Decimal("0.01"):
+                    foreign_balance = -foreign_balance
+                if abs(foreign_balance) < Decimal("0.01"):
                     continue
-                rate = _get_fx_rate(uow, base_code, r["currency"], request.as_of_date)
-                if rate is None:
+
+                current_rate = _get_fx_rate(uow, base_code, r["currency"], request.as_of_date)
+                if current_rate is None:
                     skipped.append({"account_code": r["code"], "currency": r["currency"], "reason": "no_rate"})
                     continue
-                diff = balance * (rate - Decimal("1"))
+
+                # حساب الرصيد الدفتري المقوّم بالعملة الأساسية (book_base_balance)
+                base_entries = uow.session.execute(text("""
+                    SELECT l.debit_amount, l.credit_amount, l.currency, l.entry_date
+                    FROM ledger_entries l
+                    JOIN accounts a ON a.id = l.account_id
+                    WHERE a.code = :code AND l.entry_date::date <= :as_of
+                """), {"code": r["code"], "as_of": request.as_of_date}).mappings().all()
+
+                book_base_balance = Decimal("0")
+                for entry in base_entries:
+                    e_net = Decimal(str(entry["debit_amount"])) - Decimal(str(entry["credit_amount"]))
+                    if account_type in ("liability", "equity", "revenue"):
+                        e_net = -e_net
+                    e_curr = entry["currency"] or r["currency"]
+                    if e_curr == base_code:
+                        book_base_balance += e_net
+                    else:
+                        e_date = entry["entry_date"].date() if hasattr(entry["entry_date"], "date") else entry["entry_date"]
+                        hist_rate = _get_fx_rate(uow, base_code, e_curr, e_date)
+                        if hist_rate is None:
+                            hist_rate = Decimal("1")
+                        book_base_balance += e_net * hist_rate
+
+                # الفرق الفعلي = (الرصيد بالعملة الأجنبية × سعر اليوم) - الرصيد الدفتري المسجل
+                diff = (foreign_balance * current_rate) - book_base_balance
+                diff = diff.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 if abs(diff) < Decimal("0.01"):
                     continue
+
                 is_debit_balance = account_type in ("asset", "expense")
                 if is_debit_balance:
                     if diff > 0:

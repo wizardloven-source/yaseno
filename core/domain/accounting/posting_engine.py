@@ -432,10 +432,12 @@ class PostingEngine:
         check_period = not force  # ✅ force = تخطي التحقق من الفترة فقط
         is_valid, errors = self.validate(entry, check_period=check_period)
         if not is_valid:
+            # دمج أسباب الرفض في الرسالة النهائية حتى تصل للمستخدم والتقارير
+            reason = "; ".join(str(err) for err in errors) if errors else "unknown validation error"
             return PostingResult(
                 success=False,
                 entry_id=str(entry.id),
-                message="Validation failed",
+                message=f"Validation failed: {reason}",
                 errors=errors
             )
         

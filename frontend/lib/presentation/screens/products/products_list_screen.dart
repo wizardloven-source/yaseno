@@ -12,6 +12,8 @@ import '../../../theme/app_dimensions.dart';
 import '../../widgets/excel_import_screen.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../../presentation/widgets/app_dialog.dart';
 
 class ProductsListScreen extends StatefulWidget {
   const ProductsListScreen({super.key});
@@ -81,6 +83,11 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
         centerTitle: true,
         actions: [
           IconButton(
+            icon: const Icon(Icons.assessment_outlined),
+            tooltip: 'كشف حركة الأصناف',
+            onPressed: () => context.push('/inventory/item-card'),
+          ),
+          IconButton(
             icon: const Icon(Icons.file_upload_outlined),
             tooltip: 'استيراد من إكسل',
             onPressed: () => showExcelImport(
@@ -94,7 +101,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
             tooltip: _isGridView ? 'عرض قائمة' : 'عرض شبكة',
           ),
           IconButton(
-            icon: Icon(_includeInactive ? Icons.visibility : Icons.visibility_off),
+            icon: Icon(_includeInactive ? Icons.history : Icons.history_toggle_off),
             onPressed: () { setState(() { _includeInactive = !_includeInactive; _loadProducts(); }); },
             tooltip: 'عرض غير النشطة',
           ),
@@ -112,7 +119,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
                   ? IconButton(icon: const Icon(Icons.clear, size: 18), onPressed: () => setState(() => _searchText = ''))
                   : null,
                 filled: true,
-                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.3),
+                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppDimens.radiusInput), borderSide: BorderSide.none),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 isDense: true,
@@ -227,9 +234,9 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.3)),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -304,17 +311,30 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
               const SizedBox(height: 8),
               Text(product.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14), maxLines: 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 4),
-              Text('الكود: ${product.code}', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              Text('الكود: ${product.code}${product.barcode != null && product.barcode!.isNotEmpty ? " • ${product.barcode}" : ""}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               const Spacer(),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('${formatMoney(product.unitPrice)} ${product.currency}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.success, fontSize: 14)),
+                  Expanded(
+                    child: Text(
+                        '${formatMoney(product.unitPrice)} ${product.currency}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.success,
+                            fontSize: 14)),
+                  ),
+                  if (product.category != null) const SizedBox(width: 6),
                   if (product.category != null)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(color: AppColors.primaryContainer, borderRadius: BorderRadius.circular(8)),
-                      child: Text(product.category!, style: TextStyle(fontSize: 10, color: AppColors.primary)),
+                      child: Text(product.category!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 10, color: AppColors.primary)),
                     ),
                 ],
               ),
@@ -331,7 +351,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
                     Icon(isOut ? Icons.cancel : isLow ? Icons.warning : Icons.check_circle, size: 16,
                       color: isOut ? AppColors.danger : isLow ? AppColors.warning : AppColors.success),
                     const SizedBox(width: 4),
-                    Text('${product.stockQuantity} وحدة', style: TextStyle(fontWeight: FontWeight.bold,
+                    Text('${product.stockQuantity} ${product.baseUnit}', style: TextStyle(fontWeight: FontWeight.bold,
                       color: isOut ? AppColors.danger : isLow ? AppColors.warning : AppColors.success, fontSize: 12)),
                   ],
                 ),
@@ -346,6 +366,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
   Widget _buildProductTile(Product product) {
     final isLow = product.stockQuantity > 0 && product.stockQuantity <= 10;
     final isOut = product.stockQuantity == 0;
+    final barcodeStr = product.barcode != null && product.barcode!.isNotEmpty ? ' | باركود: ${product.barcode}' : '';
     return Card(
       child: ListTile(
         leading: CircleAvatar(
@@ -353,7 +374,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
           child: Icon(Icons.inventory_2, color: product.isActive ? AppColors.secondary : Colors.grey, size: 20),
         ),
         title: Text(product.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text('${product.code} | ${product.category ?? "بدون تصنيف"} | ${formatMoney(product.unitPrice)} ${product.currency}'),
+        subtitle: Text('${product.code}$barcodeStr | ${product.category ?? "بدون تصنيف"} | ${formatMoney(product.unitPrice)} ${product.currency} / ${product.baseUnit}'),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -413,29 +434,20 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
     final result = await ProductRepository.updateProduct(updated);
     if (result != null) {
       _loadProducts();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(updated.isActive ? 'تم تفعيل المنتج' : 'تم إيقاف المنتج'), backgroundColor: AppColors.success));
+      if (mounted) AppToast.success(context, updated.isActive ? 'تم تفعيل المنتج' : 'تم إيقاف المنتج');
     }
   }
 
   Future<void> _deleteProduct(Product product) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('حذف المنتج'),
-        content: Text('هل أنت متأكد من حذف "${product.name}"؟'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger), child: const Text('حذف')),
-        ],
-      ),
+    final confirm = await AppDialog.confirmDelete(context,
+      title: 'حذف المنتج',
+      message: 'هل أنت متأكد من حذف "${product.name}"؟',
     );
     if (confirm == true) {
       final ok = await ProductRepository.deleteProduct(product.id);
       if (ok) {
         _loadProducts();
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم حذف المنتج'), backgroundColor: AppColors.success));
+        if (mounted) AppToast.success(context, 'تم حذف المنتج');
       }
     }
   }
@@ -465,8 +477,11 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
           TextButton(
             onPressed: () {
               final q = int.tryParse(qtyCtrl.text);
-              if (q != null && q != 0) Navigator.pop(ctx, true);
-              else ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('أدخل كمية صحيحة')));
+              if (q != null && q != 0) {
+                Navigator.pop(ctx, true);
+              } else {
+                AppToast.success(ctx, 'أدخل كمية صحيحة');
+              }
             },
             child: const Text('تطبيق', style: TextStyle(color: AppColors.warning)),
           ),
@@ -481,8 +496,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
       final res = await ProductRepository.updateStock(product.id, qty, reason.isEmpty ? 'تعديل يدوي' : reason);
       if (res != null) {
         _loadProducts();
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم تحديث المخزون: ${qty > 0 ? "+" : ""}$qty'), backgroundColor: AppColors.success));
+        if (mounted) AppToast.success(context, 'تم تحديث المخزون: ${qty > 0 ? "+" : ""}$qty');
       }
     }
   }

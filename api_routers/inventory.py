@@ -263,10 +263,14 @@ async def create_adjustment_movement(
         # ✅ التكلفة من متوسط تكلفة المخزون الحالي — شاشة الجرد لا ترسلها.
         unit_cost = request.unit_cost
         if unit_cost is None:
+            # تاريخ العمل المحلي، لا تاريخ UTC: حركات الساعات الأولى من
+            # اليوم المحلي تقع في تاريخ UTC السابق، فاستخدام تاريخ UTC
+            # كان يُسقطها من التقييم ويُنتج تكلفة صفرية.
+            from core.domain.shared.clock import business_today
             valuation = query_bus.dispatch(GetStockValuationQuery(
                 entity_type=request.entity_type,
                 entity_id=request.entity_id,
-                as_of_date=datetime.now(timezone.utc).date(),
+                as_of_date=business_today(),
             ))
             # average_cost is 0 when the item has no stock on hand; a positive
             # adjustment then has no cost basis to carry, which is a real
@@ -312,6 +316,62 @@ async def get_stock_quantity(
                            data={'entity_type': entity_type, 'entity_id': entity_id, 'quantity': float(quantity)})
     except Exception as e:
         logger.error(f"Error getting stock quantity: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.get("/api/inventory/quantities", response_model=ApiResponse)
+async def list_stock_quantities(
+    site_id: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    جلب أرصدة جميع الأصناف دفعة واحدة في استعلام SQL مجمع واحد (GROUP BY product_code).
+    يزيل مشكلة N+1 في شاشة الجرد الفعلي ويمنع تجميد خيط واجهة المستخدم.
+    """
+    try:
+        from sqlalchemy import text
+        from core.infrastructure.db.models.stock_movement_model import StockMovementModel
+
+        # استعلام واحد مجمع يحسب الرصيد الحالي لكل منتج (واردة موجبة، صادرة سالبة)
+        base_sql = """
+            SELECT
+                entity_id AS product_id,
+                SUM(
+                    CASE
+                        WHEN movement_type IN ('purchase', 'adjustment_in', 'transfer_in') THEN quantity
+                        WHEN movement_type IN ('sale', 'adjustment_out', 'transfer_out', 'damage', 'expired') THEN -quantity
+                        ELSE 0
+                    END
+                ) AS current_quantity
+            FROM stock_movements
+            WHERE movement_date <= NOW()
+        """
+        params: dict = {}
+        if site_id:
+            base_sql += " AND (location = :site_id OR location IS NULL)"
+            params["site_id"] = site_id
+
+        base_sql += " GROUP BY entity_id"
+
+        with bootstrap.uow() as uow:
+            rows = uow.session.execute(text(base_sql), params).mappings().all()
+
+        quantities = {
+            row["product_id"]: float(row["current_quantity"] or 0)
+            for row in rows
+        }
+
+        return ApiResponse(
+            success=True,
+            message="تم جلب أرصدة المخزون جميعها بنجاح",
+            data={
+                "quantities": quantities,
+                "total_products": len(quantities),
+                "site_id": site_id,
+            },
+        )
+    except Exception as e:
+        logger.error(f"Error listing stock quantities: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
 
 
@@ -525,4 +585,225 @@ async def complete_stock_transfer(
         return ApiResponse(success=True, message="تم إكمال تحويل المخزون بنجاح", data=jsonable_encoder(dto))
     except Exception as e:
         logger.error(f"Error completing stock transfer: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+# =============================================================================
+# كشف حركة الصنف التفصيلي - Item Stock Card
+# =============================================================================
+
+_ARABIC_MONTHS = (
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+)
+
+# خرائط ترجمة أنواع المستندات إلى مسمّيات عربية مقروءة
+_MOVEMENT_LABELS = {
+    "purchase": "استلام شراء",
+    "sale": "فاتورة بيع",
+    "return": "مرتجع",
+    "adjustment_in": "جرد - إضافة",
+    "adjustment_out": "جرد - صرف",
+    "transfer_in": "تحويل وارد",
+    "transfer_out": "تحويل صادر",
+    "damage": "تالف",
+    "expired": "منتهي الصلاحية",
+    "production_receipt": "استلام إنتاج",
+    "material_issue": "صرف مواد",
+}
+
+_INBOUND_TYPES = (
+    "purchase",
+    "adjustment_in",
+    "transfer_in",
+    "production_receipt",
+    "return",
+)
+
+
+@router.get("/api/inventory/item-card/{product_id}", response_model=ApiResponse)
+async def get_item_stock_card(
+    product_id: str,
+    from_date: Optional[date] = Query(None),
+    to_date: Optional[date] = Query(None),
+    site_id: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    كشف حركة صنف تفصيلي (Item Stock Card).
+
+    يُرجع رصيد أول المدة قبل تاريخ البداية، ثم كل حركة بالترتيب الزمني
+    مع الوارد والصادر والتكلفة والرصيد المتحرك بعد كل حركة.
+    """
+    try:
+        from sqlalchemy import text
+
+        period_from = from_date or date(1900, 1, 1)
+        period_to = to_date or date.today()
+
+        with bootstrap.uow() as uow:
+            # البحث يقبل معرّف UUID أو كود الصنف — بعض الحركات القديمة تخزّن الكود
+            product = uow.session.execute(
+                text(
+                    "SELECT id, code, name, base_unit, stock_quantity "
+                    "FROM products "
+                    "WHERE id::text = :pid OR code = :pid "
+                    "LIMIT 1"
+                ),
+                {"pid": product_id},
+            ).mappings().first()
+            if not product:
+                return ApiResponse(success=False, message="الصنف غير موجود")
+
+            # مطابقة حركات المخزون بالمعرّف أو بالكود (سلوك تاريخي مختلط)
+            entity_keys = [str(product["id"])]
+            if product["code"]:
+                entity_keys.append(str(product["code"]))
+
+            site_clause = ""
+            params: dict = {"entity_keys": entity_keys}
+            if site_id:
+                site_clause = " AND sm.location::text = :site_id "
+                params["site_id"] = site_id
+
+            # رصيد وقيمة أول المدة (كل الحركات قبل تاريخ البداية)
+            opening = uow.session.execute(
+                text(
+                    f"""
+                    SELECT
+                        COALESCE(SUM(
+                            CASE WHEN sm.movement_type IN
+                                 ('purchase','adjustment_in','transfer_in','production_receipt','return')
+                            THEN sm.quantity ELSE -sm.quantity END
+                        ), 0) AS qty,
+                        COALESCE(SUM(
+                            CASE WHEN sm.movement_type IN
+                                 ('purchase','adjustment_in','transfer_in','production_receipt','return')
+                            THEN sm.quantity * COALESCE(sm.unit_cost, 0)
+                            ELSE -sm.quantity * COALESCE(sm.unit_cost, 0) END
+                        ), 0) AS val
+                    FROM stock_movements sm
+                    WHERE sm.entity_type = 'product'
+                      AND sm.entity_id = ANY(:entity_keys)
+                      AND sm.movement_date < :from_ts
+                      {site_clause}
+                    """
+                ),
+                {**params, "from_ts": period_from},
+            ).mappings().first()
+
+            opening_qty = Decimal(str(opening["qty"] or 0))
+            opening_value = Decimal(str(opening["val"] or 0))
+
+            # الحركات داخل الفترة مرتبة زمنياً
+            period_params = {
+                **params,
+                "from_ts": period_from,
+                "to_ts": f"{period_to.isoformat()} 23:59:59",
+            }
+            movements = uow.session.execute(
+                text(
+                    f"""
+                    SELECT sm.id, sm.movement_date, sm.movement_type,
+                           sm.quantity, sm.unit_cost, sm.total_cost,
+                           sm.reference_type, sm.reference_id,
+                           sm.currency, sm.notes, sm.location,
+                           COALESCE(s.name, '') AS warehouse_name
+                    FROM stock_movements sm
+                    LEFT JOIN sites s ON s.id::text = sm.location::text
+                    WHERE sm.entity_type = 'product'
+                      AND sm.entity_id = ANY(:entity_keys)
+                      AND sm.movement_date >= :from_ts
+                      AND sm.movement_date <= :to_ts
+                      {site_clause}
+                    ORDER BY sm.movement_date ASC, sm.id ASC
+                    """
+                ),
+                period_params,
+            ).mappings().all()
+
+            running_qty = opening_qty
+            total_in = Decimal("0")
+            total_out = Decimal("0")
+            total_in_value = Decimal("0")
+            total_out_value = Decimal("0")
+            lines: List[dict] = []
+
+            for m in movements:
+                qty = Decimal(str(m["quantity"] or 0))
+                cost = Decimal(str(m["unit_cost"] or 0))
+                is_in = m["movement_type"] in _INBOUND_TYPES
+                # قيمة الحركة: تُستخدم القيمة المخزّنة إن وُجدت وإلا الكمية × التكلفة
+                value = Decimal(str(m["total_cost"] or 0)) or (qty * cost)
+
+                qty_in = qty if is_in else Decimal("0")
+                qty_out = Decimal("0") if is_in else qty
+                running_qty += qty_in - qty_out
+
+                if is_in:
+                    total_in += qty_in
+                    total_in_value += value
+                else:
+                    total_out += qty_out
+                    total_out_value += value
+
+                ref = m["reference_type"] or ""
+                ref_id = m["reference_id"]
+                lines.append(
+                    {
+                        "id": m["id"],
+                        "date": m["movement_date"].isoformat()
+                        if m["movement_date"]
+                        else None,
+                        "type": m["movement_type"],
+                        "type_label": _MOVEMENT_LABELS.get(
+                            m["movement_type"], m["movement_type"]
+                        ),
+                        "document_type": ref,
+                        "document_number": str(ref_id) if ref_id else "",
+                        "description": (m["notes"] or "")
+                        or _MOVEMENT_LABELS.get(m["movement_type"], ""),
+                        "warehouse": m["warehouse_name"] or "المستودع الرئيسي",
+                        "qty_in": str(qty_in),
+                        "qty_out": str(qty_out),
+                        "unit_cost": str(cost),
+                        "value": str(value),
+                        "balance": str(running_qty),
+                    }
+                )
+
+            average_cost = (
+                (opening_value + total_in_value) / (opening_qty + total_in)
+                if (opening_qty + total_in)
+                else Decimal("0")
+            )
+
+            return ApiResponse(
+                success=True,
+                message="تم جلب كشف حركة الصنف بنجاح",
+                data={
+                    "product_id": str(product["id"]),
+                    "product_code": product["code"],
+                    "product_name": product["name"],
+                    "base_unit": product["base_unit"],
+                    "from_date": period_from.isoformat(),
+                    "to_date": period_to.isoformat(),
+                    "opening_quantity": str(opening_qty),
+                    "opening_value": str(opening_value.quantize(Decimal("0.001"))),
+                    "total_in": str(total_in),
+                    "total_out": str(total_out),
+                    "total_in_value": str(
+                        total_in_value.quantize(Decimal("0.001"))
+                    ),
+                    "total_out_value": str(
+                        total_out_value.quantize(Decimal("0.001"))
+                    ),
+                    "closing_balance": str(running_qty),
+                    "average_cost": str(average_cost.quantize(Decimal("0.001"))),
+                    "movement_count": len(lines),
+                    "lines": lines,
+                },
+            )
+    except Exception as e:
+        logger.error(f"Error building item stock card: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])

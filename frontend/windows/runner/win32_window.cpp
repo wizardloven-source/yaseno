@@ -97,7 +97,12 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.hInstance = GetModuleHandle(nullptr);
     window_class.hIcon =
         LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
-    window_class.hbrBackground = 0;
+    // فرشاة خلفية داكنة بلون هوية YAseen (primaryDark = #0E3B59).
+    // الفرشاة تُستخدم قبل رسم أول إطار من Flutter، فبدونها يظهر وميض
+    // أبيض/فاتح بين إنشاء النافذة ورسم شاشة الإقلاع الليلية.
+    // تُنشأ مرة واحدة مع تسجيل صنف النافذة فلا تتسرّب.
+    window_class.hbrBackground =
+        CreateSolidBrush(RGB(0x0E, 0x3B, 0x59));
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
     RegisterClass(&window_class);

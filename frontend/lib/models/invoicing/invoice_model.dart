@@ -59,37 +59,80 @@ class InvoiceModel {
     this.lines = const [],
   });
 
+  /// قراءة آمنة لأي حقل نصي: تعيد نصاً فارغاً بدل null.
+  static String _str(Object? value) => value?.toString() ?? '';
+
+  /// قراءة آمنة لحقل نصي اختياري: تعيد null فقط إذا كان الحقل فارغاً فعلاً.
+  static String? _strOrNull(Object? value) {
+    if (value == null) return null;
+    final text = value.toString().trim();
+    return text.isEmpty ? null : text;
+  }
+
+  /// قراءة آمنة لتاريخ إلزامي: تتقبّل النص أو كائن التاريخ، وتستخدم
+  /// [fallback] عند غياب القيمة أو تعذّر تحليلها بدل رمي استثناء.
+  static DateTime _date(Object? value, {DateTime? fallback}) {
+    if (value is DateTime) return value;
+    if (value is String && value.trim().isNotEmpty) {
+      final parsed = DateTime.tryParse(value.trim());
+      if (parsed != null) return parsed;
+    }
+    return fallback ?? DateTime.now();
+  }
+
+  /// قراءة آمنة لتاريخ اختياري.
+  static DateTime? _dateOrNull(Object? value) {
+    if (value == null) return null;
+    if (value is DateTime) return value;
+    final text = value.toString().trim();
+    if (text.isEmpty) return null;
+    return DateTime.tryParse(text);
+  }
+
   factory InvoiceModel.fromJson(Map<String, dynamic> json) {
+    final rawLines = json['lines'];
+    final rawBreakdown = json['tax_breakdown'];
+    final rawRates = json['tax_rates_applied'];
     return InvoiceModel(
-      id: json['id'] ?? '',
-      number: json['number'],
-      date: DateTime.parse(json['date']),
-      customerId: json['customer_id'] ?? '',
-      customerName: json['customer_name'] ?? '',
-      siteId: json['site_id'],
-      siteName: json['site_name'],
-      currency: json['currency'] ?? 'USD',
-      paymentCurrency: json['payment_currency'] ?? 'USD',
-      paymentType: json['payment_type'] ?? 'cash',
-      fundId: json['fund_id'],
-      status: json['status'] ?? 'draft',
-      subtotal: parseMoney(json['subtotal']) ?? Decimal.zero,
-      taxAmount: parseMoney(json['tax_amount']) ?? Decimal.zero,
-      total: parseMoney(json['total']) ?? Decimal.zero,
+      id: _str(json['id']),
+      number: _strOrNull(json['number']),
+      date: _date(json['date']),
+      customerId: _str(json['customer_id']),
+      customerName: _str(json['customer_name']),
+      siteId: _strOrNull(json['site_id']),
+      siteName: _strOrNull(json['site_name']),
+      currency: _str(json['currency']).isEmpty ? 'USD' : _str(json['currency']),
+      paymentCurrency: _str(json['payment_currency']).isEmpty
+          ? (_str(json['currency']).isEmpty ? 'USD' : _str(json['currency']))
+          : _str(json['payment_currency']),
+      paymentType: _str(json['payment_type']).isEmpty ? 'cash' : _str(json['payment_type']),
+      fundId: _strOrNull(json['fund_id']),
+      status: _str(json['status']).isEmpty ? 'draft' : _str(json['status']),
+      subtotal: parseMoneyOrZero(json['subtotal']),
+      taxAmount: parseMoneyOrZero(json['tax_amount']),
+      total: parseMoneyOrZero(json['total']),
       totalWithTax: parseMoney(json['total_with_tax']),
-      isTaxInclusive: json['is_tax_inclusive'] ?? false,
-      taxBreakdown: (json['tax_breakdown'] as Map<String, dynamic>? ?? {})
-          .map((k, v) => MapEntry(k, parseMoney(v) ?? Decimal.zero)),
-      taxRatesApplied: List<String>.from(json['tax_rates_applied'] ?? []),
-      notes: json['notes'],
-      journalEntryId: json['journal_entry_id'],
-      postedAt: json['posted_at'] != null ? DateTime.parse(json['posted_at']) : null,
-      postedBy: json['posted_by'],
-      createdAt: DateTime.parse(json['created_at']),
-      createdBy: json['created_by'] ?? 'system',
-      lines: (json['lines'] as List? ?? [])
-          .map((l) => InvoiceLineModel.fromJson(l))
-          .toList(),
+      isTaxInclusive: json['is_tax_inclusive'] == true,
+      taxBreakdown: rawBreakdown is Map
+          ? rawBreakdown.map(
+              (k, v) => MapEntry(k.toString(), parseMoneyOrZero(v)))
+          : const {},
+      taxRatesApplied: rawRates is List
+          ? rawRates.map((e) => e.toString()).toList()
+          : const [],
+      notes: _strOrNull(json['notes']),
+      journalEntryId: _strOrNull(json['journal_entry_id']),
+      postedAt: _dateOrNull(json['posted_at']),
+      postedBy: _strOrNull(json['posted_by']),
+      createdAt: _date(json['created_at'], fallback: _date(json['date'])),
+      createdBy: _str(json['created_by']).isEmpty ? 'system' : _str(json['created_by']),
+      lines: rawLines is List
+          ? rawLines
+              .whereType<Map>()
+              .map((l) => InvoiceLineModel.fromJson(
+                  l.map((k, v) => MapEntry(k.toString(), v))))
+              .toList()
+          : const [],
     );
   }
 
@@ -206,6 +249,10 @@ class InvoiceLineModel {
   final Decimal? taxAmount;
   final bool? isTaxInclusive;
 
+  /// مرجع السطر (حقل تعريفي إداري: أمر شراء/إذن تسليم…) — لا أثر مالي له،
+  /// ويبقى قابلاً للتعديل حتى بعد الترحيل.
+  final String? reference;
+
   InvoiceLineModel({
     required this.lineId,
     required this.productCode,
@@ -218,21 +265,25 @@ class InvoiceLineModel {
     this.taxRate,
     this.taxAmount,
     this.isTaxInclusive,
+    this.reference,
   });
 
   factory InvoiceLineModel.fromJson(Map<String, dynamic> json) {
     return InvoiceLineModel(
-      lineId: json['line_id'] ?? '',
-      productCode: json['product_code'] ?? '',
-      productName: json['product_name'] ?? '',
-      quantity: parseMoney(json['quantity']) ?? Decimal.zero,
-      unitPrice: parseMoney(json['unit_price']) ?? Decimal.zero,
-      total: parseMoney(json['total']) ?? Decimal.zero,
-      currency: json['currency'] ?? 'USD',
-      notes: json['notes'],
+      lineId: InvoiceModel._str(json['line_id']),
+      productCode: InvoiceModel._str(json['product_code']),
+      productName: InvoiceModel._str(json['product_name']),
+      quantity: parseMoneyOrZero(json['quantity']),
+      unitPrice: parseMoneyOrZero(json['unit_price']),
+      total: parseMoneyOrZero(json['total']),
+      currency: InvoiceModel._str(json['currency']).isEmpty
+          ? 'USD'
+          : InvoiceModel._str(json['currency']),
+      notes: InvoiceModel._strOrNull(json['notes']),
       taxRate: parseMoney(json['tax_rate']),
       taxAmount: parseMoney(json['tax_amount']),
-      isTaxInclusive: json['is_tax_inclusive'],
+      isTaxInclusive: json['is_tax_inclusive'] == true,
+      reference: InvoiceModel._strOrNull(json['reference']),
     );
   }
 
@@ -248,6 +299,7 @@ class InvoiceLineModel {
       'notes': notes,
       'tax_rate': taxRate?.toString(),
       'tax_amount': taxAmount?.toString(),
-          };
+      'reference': reference,
+    };
   }
 }

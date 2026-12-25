@@ -63,7 +63,9 @@ class InvoicingModule(Module):
             "update_invoice_line_handler",
             "core.application.handlers.invoicing.UpdateInvoiceLineHandler",
             lifetime=ServiceLifetime.TRANSIENT,
-            dependencies=["uow"]
+            # ✅ نفس تبعيات post_invoice_handler: قيد التسوية يحتاج المحرك
+            #    و orchestrator، بترتيب مطابق لترتيب __init__ (حقن موضعي).
+            dependencies=["uow", "accounting_orchestrator", "posting_engine"]
         )
         container.register(
             "remove_invoice_line_handler",

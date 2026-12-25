@@ -117,7 +117,7 @@ class _PickingListScreenState extends State<PickingListScreen> {
               PopupMenuItem(value: 'cancelled', child: Text('ملغاة')),
             ],
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
       body: Column(

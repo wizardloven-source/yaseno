@@ -8,7 +8,7 @@ Commands and Queries for Invoicing Module
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from decimal import Decimal
 
 
@@ -62,12 +62,29 @@ class PostInvoiceCommand:
 
 @dataclass(frozen=True)
 class UpdateInvoiceLineCommand:
-    """أمر تحديث سطر في الفاتورة"""
+    """
+    أمر تحديث سطر في الفاتورة (ورقة المبيعات السريعة).
+
+    الحقول المالية/الكمية القابلة للتعديل:
+      - quantity, unit_price, discount_percent/discount_amount, notes.
+    اسم الصنف (product_name) تعديل تعريفي فقط: يُسجَّل في Audit Log
+    دون أي أثر محاسبي أو قيد عكسي.
+    """
     invoice_id: str
     line_id: str
     quantity: Decimal
     unit_price: Decimal
     notes: str = ""
+
+    # الخصم (اختياري): المبلغ له الأولوية على النسبة
+    discount_percent: Optional[Decimal] = None
+    discount_amount: Optional[Decimal] = None
+    # اسم الصنف (تعريفي)
+    product_name: Optional[str] = None
+    # مرجع السطر (بيان إداري، لا أثر مالي) — قابل للتعديل حتى بعد الترحيل
+    reference: Optional[str] = None
+    # الفاعل، لكتابة سجل تدقيق دقيق
+    updated_by: str = "system"
 
 
 @dataclass(frozen=True)
@@ -107,6 +124,7 @@ class ReturnInvoiceCommand:
     invoice_id: str
     reason: str
     created_by: str = "system"
+    lines: Optional[List[Dict[str, Any]]] = None  # بنود المرتجع الجزئي
 
 
 # ✅ إضافة أمر تنشيط فاتورة (لإلغاء الحذف)

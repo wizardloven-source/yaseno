@@ -16,6 +16,12 @@ class Product {
   final DateTime createdAt;
   final DateTime updatedAt;
   final int version;
+  final String? barcode;
+  final String baseUnit;
+  final Decimal purchasePrice;
+  final Decimal wholesalePrice;
+  final Decimal minStock;
+  final Decimal maxStock;
 
   Product({
     required this.id,
@@ -32,7 +38,17 @@ class Product {
     required this.createdAt,
     required this.updatedAt,
     required this.version,
-  }) : taxRate = taxRate ?? Decimal.zero;
+    this.barcode,
+    this.baseUnit = 'قطعة',
+    Decimal? purchasePrice,
+    Decimal? wholesalePrice,
+    Decimal? minStock,
+    Decimal? maxStock,
+  }) : taxRate = taxRate ?? Decimal.zero,
+       purchasePrice = purchasePrice ?? Decimal.zero,
+       wholesalePrice = wholesalePrice ?? Decimal.zero,
+       minStock = minStock ?? Decimal.zero,
+       maxStock = maxStock ?? Decimal.zero;
 
   factory Product.fromJson(Map<String, dynamic> json) {
     return Product(
@@ -50,6 +66,12 @@ class Product {
       createdAt: DateTime.parse(json['created_at'] as String? ?? json['createdAt'] as String? ?? DateTime.now().toIso8601String()),
       updatedAt: DateTime.parse(json['updated_at'] as String? ?? json['updatedAt'] as String? ?? DateTime.now().toIso8601String()),
       version: json['version'] ?? 1,
+      barcode: json['barcode'] as String?,
+      baseUnit: (json['base_unit'] ?? json['baseUnit'] ?? 'قطعة').toString(),
+      purchasePrice: parseMoney(json['purchase_price'] ?? json['purchasePrice']) ?? Decimal.zero,
+      wholesalePrice: parseMoney(json['wholesale_price'] ?? json['wholesalePrice']) ?? Decimal.zero,
+      minStock: parseMoney(json['min_stock'] ?? json['minStock']) ?? Decimal.zero,
+      maxStock: parseMoney(json['max_stock'] ?? json['maxStock']) ?? Decimal.zero,
     );
   }
 
@@ -59,11 +81,17 @@ class Product {
       'name': name,
       'description': description,
       'category': category,
-      'unitPrice': unitPrice.toString(),
+      'unit_price': unitPrice.toString(),
       'currency': currency,
-      'taxRate': taxRate.toString(),
-      'stockQuantity': stockQuantity,
-      'isActive': isActive,
+      'tax_rate': taxRate.toString(),
+      'stock_quantity': stockQuantity,
+      'is_active': isActive,
+      'barcode': barcode,
+      'base_unit': baseUnit,
+      'purchase_price': purchasePrice.toString(),
+      'wholesale_price': wholesalePrice.toString(),
+      'min_stock': minStock.toString(),
+      'max_stock': maxStock.toString(),
     };
   }
 
@@ -71,14 +99,20 @@ class Product {
     return {
       'code': code,
       'name': name,
-      'unitPrice': unitPrice.toString(),
+      'unit_price': unitPrice.toString(),
       'currency': currency,
       'description': description,
       'category': category,
-      'taxRate': taxRate.toString(),
-      'stockQuantity': stockQuantity,
-      'isActive': isActive,
+      'tax_rate': taxRate.toString(),
+      'stock_quantity': stockQuantity,
+      'is_active': isActive,
       'version': version,
+      'barcode': barcode,
+      'base_unit': baseUnit,
+      'purchase_price': purchasePrice.toString(),
+      'wholesale_price': wholesalePrice.toString(),
+      'min_stock': minStock.toString(),
+      'max_stock': maxStock.toString(),
     };
   }
 

@@ -60,6 +60,21 @@ from .fund_advanced_models import (
 # ✅ نموذج فروع العملاء
 from .customer_branch_model import CustomerBranchModel
 
+# ✅ نماذج قوالب القيود المحاسبية
+from .journal_template_model import (
+    JournalTemplateModel,
+    JournalTemplateLineModel,
+)
+
+# ✅ نماذج وحدات المنتج المتعددة والباركودات الفرعية
+from .product_unit_model import ProductUnitModel
+
+# ✅ نماذج القيود الدورية المجدولة
+from .recurring_entry_model import RecurringEntryModel
+
+# ✅ نماذج الشيكات والأوراق التجارية
+from .cheque_model import ChequeModel
+
 # ✅ نموذج السنة المالية (إذا لم يكن موجوداً)
 try:
     from .fiscal_year_model import FiscalYearModel
@@ -171,6 +186,19 @@ __all__ = [
     
     # Fiscal Year
     "FiscalYearModel",
+
+    # Journal Entry Templates (قوالب القيود)
+    "JournalTemplateModel",
+    "JournalTemplateLineModel",
+
+    # Product Units (وحدات المنتج المتعددة)
+    "ProductUnitModel",
+
+    # Recurring Entries (القيود الدورية)
+    "RecurringEntryModel",
+
+    # Cheques (الشيكات والأوراق التجارية)
+    "ChequeModel",
     
     # Stock Movement
     "StockMovementModel",

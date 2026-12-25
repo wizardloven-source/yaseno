@@ -9,6 +9,7 @@ import '../../../theme/app_text_styles.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/app_toast.dart';
 
 class ApprovalsScreen extends StatefulWidget {
   const ApprovalsScreen({super.key});
@@ -76,15 +77,11 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   }
 
   void _showError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: AppColors.danger),
-    );
+    AppToast.error(context, msg);
   }
 
   void _showSuccess(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: AppColors.success),
-    );
+    AppToast.success(context, msg);
   }
 
   // ── Approve ────────────────────────────────────────────────────────
@@ -151,9 +148,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
             label: 'رفض',
             onPressed: () {
               if (reasonCtrl.text.trim().isEmpty) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(content: Text('سبب الرفض مطلوب')),
-                );
+                AppToast.success(ctx, 'سبب الرفض مطلوب');
                 return;
               }
               Navigator.pop(ctx, reasonCtrl.text);
@@ -277,9 +272,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
             label: 'رفض',
             onPressed: () {
               if (reasonCtrl.text.trim().isEmpty) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(content: Text('سبب الرفض مطلوب')),
-                );
+                AppToast.success(ctx, 'سبب الرفض مطلوب');
                 return;
               }
               Navigator.pop(ctx, reasonCtrl.text);
@@ -468,7 +461,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: DropdownButtonFormField<String>(
-        value: _filterEntityType,
+        initialValue: _filterEntityType,
         isDense: true,
         decoration: const InputDecoration(
           labelText: 'تصفية حسب نوع الكيان',
@@ -633,7 +626,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                       Text(
                         'الموعد النهائي: $dueDate',
                         style:
-                            TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                       ),
                   ],
                 ),
@@ -669,7 +662,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(

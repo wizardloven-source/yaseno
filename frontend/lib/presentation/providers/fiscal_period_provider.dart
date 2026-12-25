@@ -1,5 +1,7 @@
 // frontend/lib/presentation/providers/fiscal_period_provider.dart
 /// Provider للفترات المالية
+library;
+
 
 import 'package:flutter/foundation.dart';
 import '../../data/models/fiscal_period_model.dart';

@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:decimal/decimal.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../../services/api_service.dart';
-import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../../utils/currency_helper.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/status_chip.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/app_dialog.dart';
+import '../../../utils/error_utils.dart';
 
 class PaymentFormScreen extends StatefulWidget {
   final String? paymentId;
@@ -75,8 +78,23 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
     if (_isEdit) _loadPayment();
   }
 
-  Future<void> _loadFunds() async {
-    try {
+  /// اختصارات لوحة المفاتيح المكتبية
+  void _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return;
+    final isCtrl = HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+    final key = event.logicalKey;
+
+    if (isCtrl && key == LogicalKeyboardKey.keyS) {
+      if (!_isSaving && !widget.readOnly) _save();
+      return;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      Navigator.maybePop(context);
+    }
+  }
+
+  Future<void> _loadFunds() async {    try {
       final response = await _api.get('funds');
       final items = response['items'] ?? response['data'] ?? [];
       if (mounted && items is List) {
@@ -187,7 +205,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.info(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -197,22 +215,16 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
 
     if (_paymentType == 'receive') {
       if (_selectedCustomerId == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('اختر العميل من قائمة العملاء')),
-        );
+        AppToast.info(context, 'اختر العميل من قائمة العملاء');
         return;
       }
       if (_branches.isNotEmpty && _selectedBranchId == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('يجب اختيار فرع العميل')),
-        );
+        AppToast.info(context, 'يجب اختيار فرع العميل');
         return;
       }
     }
     if (_paymentType == 'pay' && _selectedSupplierId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('اختر المورد من قائمة الموردين')),
-      );
+      AppToast.info(context, 'اختر المورد من قائمة الموردين');
       return;
     }
 
@@ -254,13 +266,11 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
         await _api.post('payments', data: data);
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إنشاء الدفع بنجاح'), backgroundColor: AppColors.success),
-        );
+        AppToast.success(context, 'تم إنشاء الدفع بنجاح');
         Navigator.pop(context, true);
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      if (mounted) AppToast.info(context, ErrorUtils.sanitize(e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -278,39 +288,31 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
     try {
       await _api.post('payments/${widget.paymentId}/submit');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إكمال الدفع بنجاح'), backgroundColor: AppColors.success),
-        );
+        AppToast.success(context, 'تم إكمال الدفع بنجاح');
         _loadPayment();
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      if (mounted) AppToast.info(context, ErrorUtils.sanitize(e));
     }
   }
 
   Future<void> _cancelPayment() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('إلغاء الدفع'),
-        content: const Text('هل أنت متأكد من إلغاء هذا الدفع؟'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('لا')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نعم', style: TextStyle(color: AppColors.danger))),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: 'إلغاء الدفع',
+      message: 'هل أنت متأكد من إلغاء هذا الدفع؟',
+      confirmLabel: 'نعم',
+      danger: true,
     );
     if (confirmed != true) return;
     try {
       await _api.cancelPayment(widget.paymentId!);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إلغاء الدفع'), backgroundColor: AppColors.warning),
-        );
+        AppToast.warning(context, 'تم إلغاء الدفع');
         _loadPayment();
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      if (mounted) AppToast.info(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -329,15 +331,11 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
     if (_selectedInvoiceId == null) return;
     final amount = parseMoney(_allocationController.text);
     if (amount == null || amount <= Decimal.zero) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أدخل مبلغ تخصيص صحيح')),
-      );
+      AppToast.info(context, 'أدخل مبلغ تخصيص صحيح');
       return;
     }
     if (amount > _remainingToAllocate) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('المبلغ أكبر من المبلغ المتبقي للتخصيص')),
-      );
+      AppToast.info(context, 'المبلغ أكبر من المبلغ المتبقي للتخصيص');
       return;
     }
     setState(() => _isAllocating = true);
@@ -347,20 +345,13 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
         'amount': amount.toDouble(),
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم تخصيص الدفعة بنجاح'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        AppToast.success(context, 'تم تخصيص الدفعة بنجاح');
         _allocationController.clear();
         _loadPayment();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorUtils.sanitize(e))),
-        );
+        AppToast.info(context, ErrorUtils.sanitize(e));
       }
     } finally {
       if (mounted) setState(() => _isAllocating = false);
@@ -429,10 +420,15 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
       body: _isLoading
           ? const LoadingState(skeleton: false)
           : SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
               padding: const EdgeInsets.all(16),
-              child: Form(
-                key: _formKey,
-                child: Column(
+              child: KeyboardListener(
+                focusNode: FocusNode(),
+                autofocus: true,
+                onKeyEvent: _onKey,
+                child: Form(
+                  key: _formKey,
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (_paymentData != null) ...[
@@ -454,7 +450,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                       const SizedBox(height: 16),
                     ],
                     DropdownButtonFormField<String>(
-                      value: _paymentType,
+                      initialValue: _paymentType,
                       decoration: const InputDecoration(labelText: 'نوع الدفع', border: OutlineInputBorder()),
                       items: const [
                         DropdownMenuItem(value: 'receive', child: Text('قبض')),
@@ -471,7 +467,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _paymentMethod,
+                      initialValue: _paymentMethod,
                       decoration: const InputDecoration(labelText: 'طريقة الدفع', border: OutlineInputBorder()),
                       items: const [
                         DropdownMenuItem(value: 'cash', child: Text('نقدي')),
@@ -482,7 +478,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _selectedFundId,
+                      initialValue: _selectedFundId,
                       decoration: const InputDecoration(labelText: 'الصندوق', border: OutlineInputBorder()),
                       hint: const Text('اختر الصندوق'),
                       items: [
@@ -511,7 +507,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _currencies.any((c) => (c['code'] ?? '').toString() == _currency)
+                      initialValue: _currencies.any((c) => (c['code'] ?? '').toString() == _currency)
                           ? _currency
                           : CurrencyHelper.baseCurrency,
                       decoration: const InputDecoration(labelText: 'العملة', border: OutlineInputBorder()),
@@ -543,7 +539,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                     ],
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _selectedInvoiceId,
+                      initialValue: _selectedInvoiceId,
                       decoration: const InputDecoration(labelText: 'فاتورة مرتبطة (اختياري)', border: OutlineInputBorder()),
                       hint: const Text('اختر فاتورة'),
                       isExpanded: true,
@@ -634,7 +630,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                     ],
                     if (_paymentType == 'receive') ...[
                       DropdownButtonFormField<String>(
-                        value: _selectedCustomerId,
+                        initialValue: _selectedCustomerId,
                         decoration: const InputDecoration(labelText: 'العميل', border: OutlineInputBorder()),
                         hint: const Text('اختر العميل'),
                         isExpanded: true,
@@ -652,7 +648,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                       if (_branches.isNotEmpty) ...[
                         const SizedBox(height: 16),
                         DropdownButtonFormField<String>(
-                          value: _selectedBranchId,
+                          initialValue: _selectedBranchId,
                           decoration: const InputDecoration(labelText: 'فرع العميل', border: OutlineInputBorder()),
                           hint: const Text('اختر الفرع'),
                           isExpanded: true,
@@ -665,7 +661,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                       ],
                     ] else if (_paymentType == 'pay') ...[
                       DropdownButtonFormField<String>(
-                        value: _selectedSupplierId,
+                        initialValue: _selectedSupplierId,
                         decoration: const InputDecoration(labelText: 'المورد', border: OutlineInputBorder()),
                         hint: const Text('اختر المورد'),
                         isExpanded: true,
@@ -685,16 +681,20 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                     ),
                     const SizedBox(height: 24),
                     if (!widget.readOnly)
-                      AppButton(
-                        label: 'حفظ الدفع',
-                        icon: Icons.save,
-                        variant: AppButtonVariant.success,
-                        loading: _isSaving,
-                        expanded: true,
-                        onPressed: _save,
+                      Tooltip(
+                        message: 'حفظ الدفع  (Ctrl+S)',
+                        child: AppButton(
+                          label: 'حفظ الدفع',
+                          icon: Icons.save,
+                          variant: AppButtonVariant.success,
+                          loading: _isSaving,
+                          expanded: true,
+                          onPressed: _save,
+                        ),
                       ),
                   ],
                 ),
+              ),
               ),
             ),
     );

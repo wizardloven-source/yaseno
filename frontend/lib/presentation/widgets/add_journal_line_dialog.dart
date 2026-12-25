@@ -147,7 +147,7 @@ class _AddJournalLineDialogState extends State<AddJournalLineDialog> {
 
               // ========== العملة ==========
               DropdownButtonFormField<String>(
-                value: _selectedCurrency,
+                initialValue: _selectedCurrency,
                 decoration: const InputDecoration(
                   labelText: 'العملة',
                   prefixIcon: Icon(Icons.currency_exchange),

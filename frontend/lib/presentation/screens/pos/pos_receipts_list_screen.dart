@@ -3,6 +3,7 @@ import 'package:ya_seen_erp_flutter/services/api_service.dart';
 import 'package:ya_seen_erp_flutter/utils/error_utils.dart';
 import 'package:ya_seen_erp_flutter/theme/app_colors.dart';
 import 'package:ya_seen_erp_flutter/utils/money_utils.dart';
+import '../../widgets/app_toast.dart';
 
 /// قائمة إيصالات نقطة البيع (M3.2) — يعرض الإيصالات الصادرة مع إجراءات
 /// الإرجاع والإلغاء من خلال دوال api_service المؤكدة:
@@ -85,9 +86,7 @@ class _PosReceiptsListScreenState extends State<PosReceiptsListScreen> {
         },
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إرجاع الإيصال')),
-        );
+        AppToast.info(context, 'تم إرجاع الإيصال');
         await _load();
       }
     } catch (e) {
@@ -125,9 +124,7 @@ class _PosReceiptsListScreenState extends State<PosReceiptsListScreen> {
         data: {'reason': reasonCtrl.text.trim()},
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إلغاء الإيصال')),
-        );
+        AppToast.info(context, 'تم إلغاء الإيصال');
         await _load();
       }
     } catch (e) {
@@ -224,7 +221,7 @@ class _PosReceiptsListScreenState extends State<PosReceiptsListScreen> {
                                   : AppColors.warning;
                           return ListTile(
                             leading: CircleAvatar(
-                              backgroundColor: color.withOpacity(.15),
+                              backgroundColor: color.withValues(alpha: .15),
                               child: Icon(Icons.receipt, color: color),
                             ),
                             title: Text('إيصال ${_field(r, 'receipt_number')}'),
@@ -234,7 +231,7 @@ class _PosReceiptsListScreenState extends State<PosReceiptsListScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
-                                  icon: const Icon(Icons.visibility),
+                                  icon: const Icon(Icons.receipt_long),
                                   tooltip: 'التفاصيل',
                                   onPressed: () => _showDetails(r),
                                 ),

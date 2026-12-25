@@ -207,6 +207,72 @@ class ApiService {
   }
 
   // =========================================================================
+  // Accounting - Journal Entry Templates (قوالب القيود)
+  // =========================================================================
+
+  /// جلب جميع قوالب القيود
+  Future<List<Map<String, dynamic>>> getJournalTemplates({
+    String? category,
+    bool includeInactive = false,
+  }) async {
+    final params = <String, dynamic>{'include_inactive': includeInactive};
+    if (category != null && category.isNotEmpty) {
+      params['category'] = category;
+    }
+    final data = await get('/journal-templates', queryParameters: params);
+    final items = data['items'] ?? [];
+    if (items is List) {
+      return items.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    return [];
+  }
+
+  /// جلب قالب واحد بالتفصيل (مع بنوده)
+  Future<Map<String, dynamic>> getJournalTemplate(int templateId) async {
+    return get('/journal-templates/$templateId');
+  }
+
+  /// إنشاء قالب قيد جديد
+  Future<Map<String, dynamic>> createJournalTemplate({
+    required String name,
+    String? description,
+    String? category,
+    bool requireBalance = true,
+    required List<Map<String, dynamic>> lines,
+  }) async {
+    return post('/journal-templates', data: {
+      'name': name,
+      if (description != null && description.isNotEmpty) 'description': description,
+      if (category != null && category.isNotEmpty) 'category': category,
+      'require_balance': requireBalance,
+      'lines': lines,
+    });
+  }
+
+  /// تحديث قالب قيد موجود
+  Future<Map<String, dynamic>> updateJournalTemplate(
+    int templateId, {
+    required String name,
+    String? description,
+    String? category,
+    bool requireBalance = true,
+    required List<Map<String, dynamic>> lines,
+  }) async {
+    return put('/journal-templates/$templateId', data: {
+      'name': name,
+      if (description != null && description.isNotEmpty) 'description': description,
+      if (category != null && category.isNotEmpty) 'category': category,
+      'require_balance': requireBalance,
+      'lines': lines,
+    });
+  }
+
+  /// حذف قالب قيد
+  Future<Map<String, dynamic>> deleteJournalTemplate(int templateId) async {
+    return delete('/journal-templates/$templateId');
+  }
+
+  // =========================================================================
   // Invoices
   // =========================================================================
 
@@ -230,9 +296,71 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> returnInvoice(String invoiceId,
-      {required String reason}) async {
+      {required String reason, List<Map<String, dynamic>>? lines}) async {
     final response = await _client.dio.post('/invoices/$invoiceId/return',
-        data: {'reason': reason});
+        data: {
+          'reason': reason,
+          if (lines != null && lines.isNotEmpty) 'lines': lines,
+        });
+    return response.data;
+  }
+
+  // ── ورقة المبيعات السريعة (Sales Grid) ────────────────────────────────────
+  // ملاحظة: المسار يبدأ بشرطة مائلة والـ baseUrl ينتهي بـ /api، وعميل dio
+  // يجمع النصوص جمعاً حرفياً ⇒ '/invoices/sales-grid' يصبح .../api/invoices/...
+  Future<Map<String, dynamic>> getSalesGrid({
+    String? customerId,
+    String? branchId,
+    String status = 'all',
+    String? fromDate,
+    String? toDate,
+    String search = '',
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    final response = await _client.dio.get('/invoices/sales-grid',
+        queryParameters: {
+          if (customerId != null && customerId.trim().isNotEmpty)
+            'customer_id': customerId.trim(),
+          if (branchId != null && branchId.trim().isNotEmpty)
+            'branch_id': branchId.trim(),
+          'status': status,
+          if (fromDate != null && fromDate.trim().isNotEmpty)
+            'from_date': fromDate.trim(),
+          if (toDate != null && toDate.trim().isNotEmpty) 'to_date': toDate.trim(),
+          if (search.trim().isNotEmpty) 'search': search.trim(),
+          'limit': limit,
+          'offset': offset,
+        });
+    final data = response.data;
+    return (data['data'] is Map) ? data['data'] : data;
+  }
+
+  Future<Map<String, dynamic>> updateInvoiceLine(
+    String invoiceId,
+    String lineId, {
+    required String productCode,
+    required String currency,
+    String? quantity,
+    String? unitPrice,
+    String? notes,
+    String? discountPercent,
+    String? discountAmount,
+    String? productName,
+    String? reference,
+  }) async {
+    final response =
+        await _client.dio.patch('/invoices/$invoiceId/lines/$lineId', data: {
+      // مطلوب في الخادم: لا يُرسَل إلا كما هو، وتغييره مالي لا تعريفي.
+      'product_code': productCode,
+      if (quantity != null) 'quantity': quantity,
+      if (unitPrice != null) 'unit_price': unitPrice,
+      if (notes != null) 'notes': notes,
+      if (discountPercent != null) 'discount_percent': discountPercent,
+      if (discountAmount != null) 'discount_amount': discountAmount,
+      if (productName != null) 'product_name': productName,
+      if (reference != null) 'reference': reference,
+    });
     return response.data;
   }
 
@@ -352,6 +480,30 @@ class ApiService {
     return response.data;
   }
 
+  Future<Map<String, dynamic>> updatePurchaseOrder(
+      String orderId, Map<String, dynamic> data) async {
+    final response =
+        await _client.dio.put('/purchase-orders/$orderId', data: data);
+    return response.data;
+  }
+
+  Future<Map<String, dynamic>> cancelPurchaseOrder(String orderId) async {
+    final response =
+        await _client.dio.post('/purchase-orders/$orderId/cancel');
+    return response.data;
+  }
+
+  Future<List<Map<String, dynamic>>> getSuppliersForPicker() async {
+    final response = await _client.dio.get('/suppliers',
+        queryParameters: {'limit': 1000, 'offset': 0});
+    final data = response.data is Map ? response.data['data'] : null;
+    final items = data is Map ? data['items'] : data;
+    if (items is List) {
+      return items.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    }
+    return [];
+  }
+
   Future<Map<String, dynamic>> receivePurchaseOrder(String orderId,
       {Map<String, dynamic>? data}) async {
     final response = await _client.dio.post(
@@ -362,10 +514,16 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> returnPurchaseOrder(String orderId,
-      {required String reason}) async {
+      {required String reason,
+        List<Map<String, dynamic>>? lines,
+        String? paymentTerms}) async {
     final response = await _client.dio.post(
       '/purchase-orders/$orderId/return',
-      data: {'reason': reason},
+      data: {
+        'reason': reason,
+        if (lines != null && lines.isNotEmpty) 'lines': lines,
+        if (paymentTerms != null) 'payment_terms': paymentTerms,
+      },
     );
     return response.data;
   }
@@ -379,6 +537,22 @@ class ApiService {
     final response = await _client.dio
         .get('/inventory/$entityType/$entityId/quantity');
     return response.data;
+  }
+
+  /// جلب أرصدة جميع الأصناف دفعة واحدة (استعلام مجمع واحد) بدلاً من طلبات N+1
+  Future<Map<String, dynamic>> getAllStockQuantities({String? siteId}) async {
+    final params = <String, dynamic>{};
+    if (siteId != null && siteId.isNotEmpty) {
+      params['site_id'] = siteId;
+    }
+    final response = await _client.dio.get('/inventory/quantities',
+        queryParameters: params);
+    final data = response.data;
+    final quantities = data['data']?['quantities'] ?? data['quantities'] ?? {};
+    if (quantities is Map) {
+      return quantities.cast<String, dynamic>();
+    }
+    return <String, dynamic>{};
   }
 
   Future<List<Map<String, dynamic>>> getStockMovements(
@@ -401,6 +575,362 @@ class ApiService {
     final response =
         await _client.dio.post('/inventory/movements', data: data);
     return response.data;
+  }
+
+  // =========================================================================
+  // Inventory - كشف حركة الصنف التفصيلي (Item Stock Card)
+  // =========================================================================
+
+  /// كشف حركة صنف تفصيلي بين تاريخين مع رصيد أول المدة والرصيد المتحرك.
+  Future<Map<String, dynamic>> getItemStockCard(
+    String productId, {
+    String? fromDate,
+    String? toDate,
+    String? siteId,
+  }) async {
+    final params = <String, dynamic>{};
+    if (fromDate != null && fromDate.isNotEmpty) params['from_date'] = fromDate;
+    if (toDate != null && toDate.isNotEmpty) params['to_date'] = toDate;
+    if (siteId != null && siteId.isNotEmpty) params['site_id'] = siteId;
+    final response = await _client.dio.get(
+      '/inventory/item-card/$productId',
+      queryParameters: params,
+    );
+    final data = response.data;
+    return (data['data'] ?? data) as Map<String, dynamic>;
+  }
+
+  // =========================================================================
+  // Products - الوحدات والباركود وأرصدة المستودعات
+  // =========================================================================
+
+  /// جلب وحدات القياس الإضافية لصنف (علبة، كرتونة ...).
+  Future<List<Map<String, dynamic>>> getProductUnits(String productId) async {
+    final response = await _client.dio.get('/products/$productId/units');
+    final data = response.data;
+    final payload = data['data'] ?? data;
+    final items = payload is Map ? payload['items'] : null;
+    if (items is List) {
+      return items.cast<Map<String, dynamic>>();
+    }
+    return [];
+  }
+
+  /// إضافة وحدة قياس جديدة لصنف مع معامل تحويل وباركود وسعر.
+  Future<Map<String, dynamic>> createProductUnit(
+    String productId,
+    Map<String, dynamic> data,
+  ) async {
+    final response =
+        await _client.dio.post('/products/$productId/units', data: data);
+    return response.data;
+  }
+
+  /// حذف وحدة قياس إضافية.
+  Future<Map<String, dynamic>> deleteProductUnit(int unitId) async {
+    final response = await _client.dio.delete('/products/units/$unitId');
+    return response.data;
+  }
+
+  /// أرصدة الصنف موزَّعة على المستودعات مع التكلفة والقيمة.
+  Future<Map<String, dynamic>> getProductWarehouseStock(String productId) async {
+    final response =
+        await _client.dio.get('/products/$productId/warehouse-stock');
+    final data = response.data;
+    return (data['data'] ?? data) as Map<String, dynamic>;
+  }
+
+  /// البحث عن صنف أو وحدة فرعية بالباركود (للبيع ونقاط البيع).
+  /// يعيد null إذا لم يوجد أي تطابق.
+  Future<Map<String, dynamic>?> lookupBarcode(String barcode) async {
+    final response = await _client.dio.get(
+      '/products/barcode-lookup',
+      queryParameters: {'barcode': barcode},
+    );
+    final data = response.data;
+    if (data is! Map) return null;
+    if (data['success'] == false) return null;
+    final payload = data['data'] ?? data;
+    return payload is Map ? payload.cast<String, dynamic>() : null;
+  }
+
+  // =========================================================================
+  // Accounting - القيود الدورية المجدولة
+  // =========================================================================
+
+  /// جلب القيود الدورية، مع إمكانية تصفية النشطة فقط.
+  Future<List<Map<String, dynamic>>> getRecurringEntries({
+    bool? isActive,
+  }) async {
+    final params = <String, dynamic>{};
+    if (isActive != null) params['is_active'] = isActive;
+    final response = await _client.dio.get(
+      '/accounting/recurring',
+      queryParameters: params,
+    );
+    final data = response.data;
+    final payload = data['data'] ?? data;
+    final items = payload is Map ? payload['items'] : null;
+    if (items is List) {
+      return items.cast<Map<String, dynamic>>();
+    }
+    return [];
+  }
+
+  /// إنشاء قيد دوري مجدول.
+  Future<Map<String, dynamic>> createRecurringEntry(
+      Map<String, dynamic> data) async {
+    final response =
+        await _client.dio.post('/accounting/recurring', data: data);
+    return response.data;
+  }
+
+  /// تفعيل أو إيقاف قيد دوري.
+  Future<Map<String, dynamic>> toggleRecurringEntry(int id) async {
+    final response =
+        await _client.dio.patch('/accounting/recurring/$id/toggle');
+    return response.data;
+  }
+
+  /// حذف قيد دوري.
+  Future<Map<String, dynamic>> deleteRecurringEntry(int id) async {
+    final response = await _client.dio.delete('/accounting/recurring/$id');
+    return response.data;
+  }
+
+  /// تنفيذ كل القيود الدورية المستحقة الآن.
+  Future<Map<String, dynamic>> runDueRecurringEntries() async {
+    final response =
+        await _client.dio.post('/accounting/recurring/run-due', data: {});
+    final data = response.data;
+    return (data['data'] ?? data) as Map<String, dynamic>;
+  }
+
+  // =========================================================================
+  // Cheques - الشيكات والأوراق التجارية (الحزمة المتقدمة الثانية)
+  // =========================================================================
+
+  /// جلب الشيكات مع إمكانية التصفية حسب النوع والحالة.
+  Future<List<Map<String, dynamic>>> getCheques({
+    String? status,
+    String? chequeType,
+    String? partyType,
+    String? search,
+  }) async {
+    final params = <String, dynamic>{};
+    if (status != null && status != 'all') params['status'] = status;
+    if (chequeType != null && chequeType != 'all') {
+      params['cheque_type'] = chequeType;
+    }
+    if (partyType != null) params['party_type'] = partyType;
+    if (search != null && search.trim().isNotEmpty) {
+      params['search'] = search.trim();
+    }
+    final response =
+        await _client.dio.get('/cheques', queryParameters: params);
+    final data = response.data;
+    final payload = data['data'] ?? data;
+    if (payload is Map) {
+      final items = payload['items'];
+      if (items is List) return items.cast<Map<String, dynamic>>();
+    }
+    return [];
+  }
+
+  /// جلب ملخّص لوحة الشيكات (إجماليات ومجموعات الحالة).
+  Future<Map<String, dynamic>> getChequesSummary() async {
+    final response = await _client.dio.get('/cheques');
+    final data = response.data;
+    final payload = data['data'] ?? data;
+    if (payload is Map<String, dynamic>) {
+      final summary = payload['summary'];
+      if (summary is Map<String, dynamic>) return summary;
+    }
+    return {};
+  }
+
+  /// تسجيل شيك جديد (وارد أو صادر).
+  Future<Map<String, dynamic>> createCheque(Map<String, dynamic> data) async {
+    final response = await _client.dio.post('/cheques', data: data);
+    return (response.data['data'] ?? response.data) as Map<String, dynamic>;
+  }
+
+  /// إيداع الشيك للتحصيل.
+  Future<Map<String, dynamic>> depositCheque(String id) async {
+    final response = await _client.dio.post('/cheques/$id/deposit', data: {});
+    return (response.data['data'] ?? response.data) as Map<String, dynamic>;
+  }
+
+  /// تأكيد تحصيل الشيك (تحويل إلى البنك).
+  Future<Map<String, dynamic>> collectCheque(String id,
+      {String? fundId}) async {
+    final response = await _client.dio.post(
+      '/cheques/$id/collect',
+      data: {if (fundId != null) 'fund_id': fundId},
+    );
+    return (response.data['data'] ?? response.data) as Map<String, dynamic>;
+  }
+
+  /// تسجيل ارتداد الشيك.
+  Future<Map<String, dynamic>> bounceCheque(String id,
+      {String? reason}) async {
+    final response = await _client.dio.post(
+      '/cheques/$id/bounce',
+      data: {if (reason != null && reason.isNotEmpty) 'reason': reason},
+    );
+    return (response.data['data'] ?? response.data) as Map<String, dynamic>;
+  }
+
+  /// تنبيهات الشيكات القريبة الاستحقاق والمتأخرة.
+  Future<Map<String, dynamic>> getChequeAlerts({int days = 7}) async {
+    final response = await _client.dio.get(
+      '/cheques/alerts/due-soon',
+      queryParameters: {'days': days},
+    );
+    final data = response.data;
+    return (data['data'] ?? data) as Map<String, dynamic>;
+  }
+
+  // =========================================================================
+  // Payroll - الرواتب وسلف الموظفين (الحزمة المتقدمة الثانية)
+  // =========================================================================
+
+  /// جلب بطاقات الموظفين.
+  Future<List<Map<String, dynamic>>> getEmployees({
+    String? search,
+    bool? isActive,
+  }) async {
+    final params = <String, dynamic>{};
+    if (search != null && search.trim().isNotEmpty) {
+      params['search'] = search.trim();
+    }
+    if (isActive != null) params['is_active'] = isActive;
+    final response =
+        await _client.dio.get('/payroll/employees', queryParameters: params);
+    final data = response.data;
+    final payload = data['data'] ?? data;
+    if (payload is Map) {
+      final items = payload['items'];
+      if (items is List) return items.cast<Map<String, dynamic>>();
+    }
+    return [];
+  }
+
+  /// إضافة موظف جديد.
+  Future<Map<String, dynamic>> createEmployee(
+      Map<String, dynamic> data) async {
+    final response = await _client.dio.post('/payroll/employees', data: data);
+    return (response.data['data'] ?? response.data) as Map<String, dynamic>;
+  }
+
+  /// تحديث بيانات موظف.
+  Future<Map<String, dynamic>> updateEmployee(
+      String id, Map<String, dynamic> data) async {
+    final response =
+        await _client.dio.put('/payroll/employees/$id', data: data);
+    return (response.data['data'] ?? response.data) as Map<String, dynamic>;
+  }
+
+  /// جلب السلف والمكافآت.
+  Future<List<Map<String, dynamic>>> getAdvances({
+    String? employeeCode,
+    String? payrollMonth,
+    String? status,
+  }) async {
+    final params = <String, dynamic>{};
+    if (employeeCode != null && employeeCode.isNotEmpty) {
+      params['employee_code'] = employeeCode;
+    }
+    if (payrollMonth != null && payrollMonth.isNotEmpty) {
+      params['payroll_month'] = payrollMonth;
+    }
+    if (status != null && status != 'all') params['status'] = status;
+    final response =
+        await _client.dio.get('/payroll/advances', queryParameters: params);
+    final data = response.data;
+    final payload = data['data'] ?? data;
+    if (payload is Map) {
+      final items = payload['items'];
+      if (items is List) return items.cast<Map<String, dynamic>>();
+    }
+    return [];
+  }
+
+  /// تسجيل سلفة أو مكافأة أو خصم للموظف.
+  Future<Map<String, dynamic>> createAdvance(
+      Map<String, dynamic> data) async {
+    final response = await _client.dio.post('/payroll/advances', data: data);
+    return (response.data['data'] ?? response.data) as Map<String, dynamic>;
+  }
+
+  /// إلغاء سجل سلفة أو مكافأة.
+  Future<Map<String, dynamic>> deleteAdvance(String id) async {
+    final response = await _client.dio.delete('/payroll/advances/$id');
+    return response.data as Map<String, dynamic>;
+  }
+
+  /// جلب مسيرات الرواتب.
+  Future<List<Map<String, dynamic>>> getPayrollRuns({String? period}) async {
+    final params = <String, dynamic>{};
+    if (period != null && period.isNotEmpty) params['period'] = period;
+    final response =
+        await _client.dio.get('/payroll/runs', queryParameters: params);
+    final data = response.data;
+    final payload = data['data'] ?? data;
+    if (payload is Map) {
+      final items = payload['items'];
+      if (items is List) return items.cast<Map<String, dynamic>>();
+    }
+    return [];
+  }
+
+  /// جلب بنود مسير راتب محدّد.
+  Future<Map<String, dynamic>> getPayrollRunItems(String runId) async {
+    final response = await _client.dio.get('/payroll/runs/$runId/items');
+    final data = response.data;
+    return (data['data'] ?? data) as Map<String, dynamic>;
+  }
+
+  /// توليد مسير رواتب لشهر محدد.
+  Future<Map<String, dynamic>> generatePayrollRun(
+      Map<String, dynamic> data) async {
+    final response =
+        await _client.dio.post('/payroll/runs/generate', data: data);
+    return (response.data['data'] ?? response.data) as Map<String, dynamic>;
+  }
+
+  /// اعتماد مسير الرواتب وترحيل قيده المحاسبي.
+  Future<Map<String, dynamic>> approvePayrollRun(String runId,
+      {String? fundId}) async {
+    final response = await _client.dio.post(
+      '/payroll/runs/$runId/approve',
+      data: {if (fundId != null) 'fund_id': fundId},
+    );
+    return (response.data['data'] ?? response.data) as Map<String, dynamic>;
+  }
+
+  // =========================================================================
+  // Fixed Assets - احتساب الإهلاك الآلي (الحزمة المتقدمة الثانية)
+  // =========================================================================
+
+  /// معاينة إهلاك الفترة قبل الترحيل.
+  Future<Map<String, dynamic>> getDepreciationPreview({String? period}) async {
+    final response = await _client.dio.get(
+      '/assets/depreciation-preview',
+      queryParameters: {if (period != null) 'period': period},
+    );
+    final data = response.data;
+    return (data['data'] ?? data) as Map<String, dynamic>;
+  }
+
+  /// احتساب وترحيل إهلاك الفترة.
+  Future<Map<String, dynamic>> runDepreciation({String? asOfDate}) async {
+    final response = await _client.dio.post(
+      '/assets/run-depreciation',
+      data: {if (asOfDate != null) 'as_of_date': asOfDate},
+    );
+    final data = response.data;
+    return (data['data'] ?? data) as Map<String, dynamic>;
   }
 
   // =========================================================================
@@ -661,7 +1191,7 @@ class ApiService {
     Map<String, dynamic>? queryParameters,
   }) async {
     final response =
-        await _client.dio.get('pos/sessions', queryParameters: queryParameters);
+        await _client.dio.get('/pos/sessions', queryParameters: queryParameters);
     final data = response.data;
     final items = data['data']?['items'] ?? data['items'] ?? [];
     if (items is List) return items.cast<Map<String, dynamic>>();
@@ -669,19 +1199,19 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> getPosSession(String id) async {
-    final response = await _client.dio.get('/api/pos/sessions/$id');
+    final response = await _client.dio.get('/pos/sessions/$id');
     return response.data;
   }
 
   Future<Map<String, dynamic>> openPosSession(Map<String, dynamic> data) async {
-    final response = await _client.dio.post('pos/sessions', data: data);
+    final response = await _client.dio.post('/pos/sessions', data: data);
     return response.data;
   }
 
   Future<Map<String, dynamic>> closePosSession(String id,
       {Map<String, dynamic>? data}) async {
     final response =
-        await _client.dio.post('/api/pos/sessions/$id/close', data: data ?? {});
+        await _client.dio.post('/pos/sessions/$id/close', data: data ?? {});
     return response.data;
   }
 
@@ -697,7 +1227,7 @@ class ApiService {
 
   Future<Map<String, dynamic>> registerPosTerminal(
       Map<String, dynamic> data) async {
-    final response = await _client.dio.post('pos/terminals', data: data);
+    final response = await _client.dio.post('/pos/terminals', data: data);
     return response.data;
   }
 
@@ -717,12 +1247,12 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> getPosReceipt(String id) async {
-    final response = await _client.dio.get('pos/receipts/$id');
+    final response = await _client.dio.get('/pos/receipts/$id');
     return response.data;
   }
 
   Future<Map<String, dynamic>> createPosReceipt(Map<String, dynamic> data) async {
-    final response = await _client.dio.post('pos/receipts', data: data);
+    final response = await _client.dio.post('/pos/receipts', data: data);
     return response.data;
   }
 
@@ -894,15 +1424,22 @@ class ApiService {
   // Currency helpers (cached)
   // =========================================================================
 
+  /// عملة النظام الافتراضية عند تعذّر قراءتها من الخادم.
+  /// الدولار هو العملة الأساسية المزروعة في النظام، لذا هو الاحتياط الصحيح.
+  static const String defaultBaseCurrencyCode = 'USD';
+  static const String defaultBaseCurrencySymbol = r'$';
+
   static Future<String> getBaseCurrencyCode() async {
     if (_cachedBaseCurrencyCode != null) return _cachedBaseCurrencyCode!;
     try {
       final response = await _client.dio.get('/currency/base');
       final data = response.data;
       final inner = data['data'];
-      _cachedBaseCurrencyCode = (inner is Map ? inner['code'] : null) ?? 'IQD';
+      final code = inner is Map ? (inner['code'] as String?) : null;
+      _cachedBaseCurrencyCode =
+          (code != null && code.trim().isNotEmpty) ? code : defaultBaseCurrencyCode;
     } catch (_) {
-      _cachedBaseCurrencyCode = 'IQD';
+      _cachedBaseCurrencyCode = defaultBaseCurrencyCode;
     }
     return _cachedBaseCurrencyCode!;
   }
@@ -913,9 +1450,12 @@ class ApiService {
       final response = await _client.dio.get('/currency/base');
       final data = response.data;
       final inner = data['data'];
-      _cachedBaseCurrencySymbol = (inner is Map ? inner['symbol'] : null) ?? 'د.ع';
+      final symbol = inner is Map ? (inner['symbol'] as String?) : null;
+      _cachedBaseCurrencySymbol = (symbol != null && symbol.trim().isNotEmpty)
+          ? symbol
+          : defaultBaseCurrencySymbol;
     } catch (_) {
-      _cachedBaseCurrencySymbol = 'د.ع';
+      _cachedBaseCurrencySymbol = defaultBaseCurrencySymbol;
     }
     return _cachedBaseCurrencySymbol!;
   }

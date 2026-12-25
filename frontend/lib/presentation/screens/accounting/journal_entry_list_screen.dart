@@ -96,7 +96,7 @@ class _JournalEntryListScreenState extends State<JournalEntryListScreen> {
           ),
           Container(
             padding: const EdgeInsets.all(AppDimens.s3),
-            decoration: BoxDecoration(
+            decoration: const BoxDecoration(
               color: AppColors.cardBackground,
               boxShadow: AppDimens.cardShadow,
             ),
@@ -269,7 +269,7 @@ class _JournalEntryListScreenState extends State<JournalEntryListScreen> {
                         const SizedBox(height: 4),
                         Text(
                           DateFormat('yyyy-MM-dd').format(entry.date),
-                          style: TextStyle(
+                          style: const TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 12,
                           ),
@@ -304,7 +304,7 @@ class _JournalEntryListScreenState extends State<JournalEntryListScreen> {
       children: [
         Text(
           label,
-          style: TextStyle(
+          style: const TextStyle(
             color: AppColors.textSecondary,
             fontSize: 12,
           ),

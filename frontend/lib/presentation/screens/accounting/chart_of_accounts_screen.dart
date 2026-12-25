@@ -24,7 +24,7 @@ class _ChartOfAccountsScreenState extends State<ChartOfAccountsScreen> {
   String? _error;
   String _searchQuery = '';
   String? _selectedType;
-  String _currencySymbol = 'د.ع';
+  String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
 
   @override
   void initState() {
@@ -38,7 +38,7 @@ class _ChartOfAccountsScreenState extends State<ChartOfAccountsScreen> {
       final res = await _api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? 'د.ع');
+        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
       }
     } catch (e, s) {
       await ErrorLogger.log('chart_base_currency', e, s);
@@ -178,7 +178,7 @@ class _ChartOfAccountsScreenState extends State<ChartOfAccountsScreen> {
 
   Widget _avatar(Account acc) {
     return CircleAvatar(
-      backgroundColor: acc.typeColor.withOpacity(0.1),
+      backgroundColor: acc.typeColor.withValues(alpha: 0.1),
       child: Text(
         acc.code.length >= 2 ? acc.code.substring(0, 2) : acc.code,
         style: TextStyle(
@@ -206,7 +206,7 @@ class _ChartOfAccountsScreenState extends State<ChartOfAccountsScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
-              color: acc.typeColor.withOpacity(0.08),
+              color: acc.typeColor.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(AppDimens.radiusCard),
             ),
             child: Text(
@@ -325,11 +325,13 @@ class _ChartOfAccountsScreenState extends State<ChartOfAccountsScreen> {
   Widget _buildBody() {
     if (_isLoading) return const LoadingState();
     final visible = _filterNodes(_accounts);
-    if (visible.isEmpty) return const EmptyState(
+    if (visible.isEmpty) {
+      return const EmptyState(
       icon: Icons.account_tree_outlined,
       title: 'لا توجد حسابات',
       message: 'ابدأ بإضافة حسابات في دليل الحسابات',
     );
+    }
     return ListView(
       padding: const EdgeInsets.all(8),
       children: _buildNodes(visible),

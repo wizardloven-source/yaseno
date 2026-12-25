@@ -113,7 +113,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
               const PopupMenuItem(value: 'cancelled', child: Text('ملغي')),
             ],
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadOrders),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _loadOrders),
         ],
       ),
       body: _buildBody(),

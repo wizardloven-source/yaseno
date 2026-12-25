@@ -10,6 +10,7 @@ import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
 
 class OpeningBalancesScreen extends StatefulWidget {
   const OpeningBalancesScreen({super.key});
@@ -136,12 +137,7 @@ class _OpeningBalancesScreenState extends State<OpeningBalancesScreen> {
 
   void _removeLine(int index) {
     if (_lines.length <= 1) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يجب أن يكون هناك سطر واحد على الأقل'),
-          backgroundColor: AppColors.warning,
-        ),
-      );
+      AppToast.warning(context, 'يجب أن يكون هناك سطر واحد على الأقل');
       return;
     }
     setState(() {
@@ -176,22 +172,12 @@ class _OpeningBalancesScreenState extends State<OpeningBalancesScreen> {
     if (!_isBalanced) return;
     for (final line in _lines) {
       if (line.accountCode == null || line.accountCode!.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('يرجى اختيار الحساب لجميع الأسطر'),
-            backgroundColor: AppColors.warning,
-          ),
-        );
+        AppToast.warning(context, 'يرجى اختيار الحساب لجميع الأسطر');
         return;
       }
     }
-    if (_totalDebit == 0 && _totalCredit == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يرجى إدخال المبالغ'),
-          backgroundColor: AppColors.warning,
-        ),
-      );
+    if (_totalDebit == Decimal.zero && _totalCredit == Decimal.zero) {
+      AppToast.warning(context, 'يرجى إدخال المبالغ');
       return;
     }
 
@@ -208,19 +194,12 @@ class _OpeningBalancesScreenState extends State<OpeningBalancesScreen> {
         'lines': lines,
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم حفظ الأرصدة الافتتاحية بنجاح'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        AppToast.success(context, 'تم حفظ الأرصدة الافتتاحية بنجاح');
         await _loadStatus();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger),
-        );
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -321,7 +300,7 @@ class _OpeningBalancesScreenState extends State<OpeningBalancesScreen> {
                 ),
                 trailing: const Icon(Icons.calendar_today),
                 shape: RoundedRectangleBorder(
-                  side: BorderSide(color: AppColors.outline),
+                  side: const BorderSide(color: AppColors.outline),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 onTap: _pickDate,
@@ -352,7 +331,7 @@ class _OpeningBalancesScreenState extends State<OpeningBalancesScreen> {
         ),
         Container(
           padding: const EdgeInsets.all(AppDimens.s3),
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             color: AppColors.cardBackground,
             boxShadow: AppDimens.cardShadow,
           ),
@@ -414,7 +393,7 @@ class _OpeningBalancesScreenState extends State<OpeningBalancesScreen> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
-              value: selectedValid ? line.accountCode : null,
+              initialValue: selectedValid ? line.accountCode : null,
               hint: const Text('اختر الحساب'),
               decoration: const InputDecoration(
                 labelText: 'الحساب',
@@ -481,7 +460,7 @@ class _OpeningBalancesScreenState extends State<OpeningBalancesScreen> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: _currencies.any((c) => c['code'] == line.currency)
+              initialValue: _currencies.any((c) => c['code'] == line.currency)
                   ? line.currency
                   : null,
               decoration: const InputDecoration(

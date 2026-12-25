@@ -1,14 +1,27 @@
-// C:\Users\MTC\yaseeno\frontend\lib\presentation\widgets\sidebar_widget.dart
+// ============================================================================
+// SidebarWidget — القائمة الجانبية الرئيسية (RTL)
+// ============================================================================
+// بنية ثماني مجموعات منطقية قابلة للطي:
+//   1. لوحة القيادة            5. العملاء والموردون والخزينة
+//   2. المحاسبة والمالية       6. الأصول والرواتب والمشاريع
+//   3. المبيعات ونقاط البيع    7. التقارير المالية
+//   4. المشتريات والمخزون      8. الإدارة والإعدادات
+// المجموعة التي تحتوي المسار الحالي تُفتح تلقائياً، وحالة الطي تُحفظ بين
+// التنقلات. تظهر العناصر حسب صلاحيات المستخدم فقط.
+// ============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+
+import '../../services/module_visibility.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimensions.dart';
 import '../../theme/app_text_styles.dart';
 import '../providers/auth_provider.dart';
+import 'app_dialog.dart';
 
-/// عنصر قائمة جانبية داخل قسم ضعيف (collapsible section).
+/// عنصر داخل مجموعة في القائمة الجانبية.
 class _SidebarItem {
   final IconData icon;
   final String label;
@@ -17,432 +30,324 @@ class _SidebarItem {
   const _SidebarItem(this.icon, this.label, this.route);
 }
 
-class SidebarWidget extends StatelessWidget {
+/// مجموعة منطقية في القائمة الجانبية.
+class _SidebarGroup {
+  final String id;
+  final String title;
+  final IconData icon;
+  final List<_SidebarItem> items;
+
+  const _SidebarGroup({
+    required this.id,
+    required this.title,
+    required this.icon,
+    required this.items,
+  });
+}
+
+class SidebarWidget extends StatefulWidget {
   final String currentRoute;
 
-  const SidebarWidget({
-    super.key,
-    required this.currentRoute,
-  });
+  const SidebarWidget({super.key, required this.currentRoute});
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      width: AppDimens.sidebarWidth,
-      color: isDark ? const Color(0xFF17191E) : AppColors.sidebarBackground,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF17191E) : AppColors.sidebarBackground,
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0x14000000),
-            blurRadius: 12,
-            offset: const Offset(2, 0),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          // ============================================================
-          // Header - الشعار والاسم
-          // ============================================================
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppColors.primaryDark, AppColors.primary],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.account_balance,
-                    size: 28,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'YAseen ERP',
-                      style: AppTextStyles.titleLarge.copyWith(
-                        color: Colors.white,
-                      ),
-                    ),
-                    Text(
-                      'نظام محاسبي متكامل',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+  State<SidebarWidget> createState() => _SidebarWidgetState();
+}
 
-          const SizedBox(height: 8),
+class _SidebarWidgetState extends State<SidebarWidget> {
+  /// المجموعات المفتوحة حالياً (تُحفظ أثناء الجلسة).
+  late Set<String> _expanded;
 
-          // ============================================================
-          // قائمة المستخدم
-          // ============================================================
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF23262D) : AppColors.sidebarSelected,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: isDark ? scheme.outlineVariant : AppColors.primaryContainer,
-                ),
-              ),
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    radius: 18,
-                    backgroundColor: Colors.blue,
-                    child: Icon(
-                      Icons.person,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Consumer<AuthProvider>(
-                          builder: (context, auth, _) => Text(
-                            auth.username ?? 'مدير النظام',
-                            style: AppTextStyles.labelLarge,
-                          ),
-                        ),
-                        Consumer<AuthProvider>(
-                          builder: (context, auth, _) => Text(
-                            auth.user?['email'] ?? '',
-                            style: AppTextStyles.bodySmall.copyWith(
-                              color: AppColors.sidebarIcon,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: Icon(
-                      Icons.logout,
-                      size: 20,
-                      color: AppColors.textSecondary,
-                    ),
-                    onPressed: () {
-                      _showLogoutDialog(context);
-                    },
-                    tooltip: 'تسجيل الخروج',
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const Divider(height: 4),
-
-          // ============================================================
-          // قائمة العناصر الرئيسية (أقسام قابلة للطي)
-          // ============================================================
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              children: [
-                _buildMenuItem(
-                  context,
-                  icon: Icons.dashboard,
-                  label: 'لوحة التحكم',
-                  route: '/',
-                  isSelected: currentRoute == '/',
-                ),
-
-                // ---- المحاسبة ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'المحاسبة',
-                  icon: Icons.receipt_long,
-                  items: [
-                    if (_canShow(context, ['post_entry', 'create_entry']))
-                      const _SidebarItem(
-                          Icons.receipt_long, 'قيود اليومية', '/journal-entries'),
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.account_tree, 'دفتر الأستاذ', '/general-ledger'),
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.list_alt, 'دليل الحسابات', '/chart-of-accounts'),
-                    if (_canShow(context, ['post_entry', 'open_period', 'close_period']))
-                      const _SidebarItem(
-                          Icons.calendar_month, 'الفترات المالية', '/fiscal-periods'),
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.menu_book, 'الأرصدة الافتتاحية', '/opening-balances'),
-                  ],
-                ),
-
-                // ---- المبيعات والمشتريات ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'المبيعات والمشتريات',
-                  icon: Icons.storefront,
-                  items: const [
-                    _SidebarItem(Icons.people, 'العملاء', '/customers'),
-                    _SidebarItem(Icons.business, 'الموردين', '/suppliers'),
-                    _SidebarItem(Icons.inventory_2, 'المنتجات', '/products'),
-                    _SidebarItem(Icons.receipt, 'الفواتير', '/invoices'),
-                    _SidebarItem(
-                        Icons.replay, 'مرتجع المبيعات', '/returns/sales'),
-                    _SidebarItem(
-                        Icons.replay_circle_filled, 'مرتجع المشتريات', '/returns/purchases'),
-                    _SidebarItem(Icons.shopping_cart, 'المشتريات', '/purchase-orders'),
-                    _SidebarItem(Icons.input, 'استلام البضاعة (GRN)', '/purchase/grn'),
-                    _SidebarItem(
-                        Icons.compare_arrows, 'المطابقة الثلاثية', '/purchase/matching'),
-                    _SidebarItem(Icons.request_quote, 'عروض الأسعار', '/sales/quotes'),
-                    _SidebarItem(Icons.shopping_bag, 'أوامر البيع', '/sales/orders'),
-                    _SidebarItem(Icons.delivery_dining, 'إشعارات التسليم', '/sales/deliveries'),
-                    _SidebarItem(Icons.inventory_2, 'قوائم الانتقاء', '/sales/picking'),
-                    _SidebarItem(Icons.local_shipping, 'لوحة الشحن', '/sales/shipping'),
-                  ],
-                ),
-
-                // ---- المشاريع ----
-                if (_canShow(context, ['system_config']))
-                  _buildMenuItem(
-                    context,
-                    icon: Icons.construction,
-                    label: 'المشاريع',
-                    route: '/projects',
-                    isSelected: currentRoute == '/projects' ||
-                        currentRoute.startsWith('/projects/'),
-                  ),
-
-                // ---- التصنيع (MRP) ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'التصنيع',
-                  icon: Icons.factory,
-                  items: const [
-                    _SidebarItem(
-                        Icons.account_tree, 'محرّر قوائم المواد', '/manufacturing/boms'),
-                    _SidebarItem(
-                        Icons.work, 'لوحة أوامر العمل', '/manufacturing/work-orders'),
-                    _SidebarItem(
-                        Icons.calendar_view_month, 'شبكة التخطيط', '/manufacturing/planning'),
-                    _SidebarItem(
-                        Icons.insights, 'تقرير الفروقات', '/manufacturing/variance'),
-                  ],
-                ),
-
-                // ---- الموارد البشرية (M3.8) ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'الموارد البشرية',
-                  icon: Icons.people,
-                  items: const [
-                    _SidebarItem(Icons.payments, 'الرواتب', '/hr/payroll'),
-                    _SidebarItem(Icons.schedule, 'الحضور والتوقيت', '/hr/timesheets'),
-                    _SidebarItem(Icons.event_busy, 'طلبات الإجازة', '/hr/leave-requests'),
-                  ],
-                ),
-
-                // ---- نقطة البيع (قسم مؤطَّر) ----
-                _buildPosSection(context),
-
-                // ---- الصناديق والدفعات ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'الصناديق والدفعات',
-                  icon: Icons.account_balance_wallet,
-                  items: const [
-                    _SidebarItem(Icons.account_balance_wallet, 'الصناديق', '/funds'),
-                    _SidebarItem(Icons.payments, 'الدفعات', '/payments'),
-                  ],
-                ),
-
-                // ---- المخزون والأصول ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'المخزون والأصول',
-                  icon: Icons.warehouse,
-                  items: [
-                    const _SidebarItem(Icons.warehouse, 'إدارة المخزون', '/inventory'),
-                    if (_canShow(context, ['system_config', 'post_entry']))
-                      const _SidebarItem(Icons.apartment, 'الأصول الثابتة', '/assets'),
-                  ],
-                ),
-
-                // ---- الإعدادات ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'الإعدادات',
-                  icon: Icons.settings,
-                  items: [
-                    if (_canShow(context, ['system_config']))
-                      const _SidebarItem(Icons.currency_exchange, 'العملات', '/currencies'),
-                    if (_canShow(context, ['system_config']))
-                      const _SidebarItem(Icons.location_on, 'المواقع', '/sites'),
-                    if (_canShow(context, ['system_config']))
-                      const _SidebarItem(Icons.account_balance, 'مراكز التكلفة', '/centers'),
-                    if (_canShow(context, ['system_config']))
-                      const _SidebarItem(Icons.store, 'فروع العملاء', '/branches'),
-                    if (_canShow(context, ['system_config']))
-                      const _SidebarItem(Icons.upload_file, 'مركز الاستيراد', '/import-center'),
-                    if (_canShow(context, ['system_config']))
-                      const _SidebarItem(Icons.table_view, 'معالج الاستيراد', '/interop/import'),
-                    if (_canShow(context, ['system_config']))
-                      const _SidebarItem(Icons.api, 'وحدة API', '/interop/api-console'),
-                  ],
-                ),
-
-                // ---- سير العمل والإشعارات ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'سير العمل والإشعارات',
-                  icon: Icons.approval,
-                  items: [
-                    if (_canShow(context, ['create_draft', 'system_config']))
-                      const _SidebarItem(
-                          Icons.account_tree, 'تعريف سير العمل', '/workflows'),
-                    if (_canShow(context, ['create_draft']))
-                      const _SidebarItem(Icons.approval, 'الاعتمادات', '/approvals'),
-                    const _SidebarItem(Icons.notifications, 'الإشعارات', '/notifications'),
-                  ],
-                ),
-
-                // ---- التقارير ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'التقارير',
-                  icon: Icons.pie_chart,
-                  items: [
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.account_balance, 'ميزان المراجعة', '/reports/trial-balance'),
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.trending_up, 'قائمة الدخل', '/reports/income-statement'),
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.pie_chart, 'الميزانية العمومية', '/reports/balance-sheet'),
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.payments, 'التدفقات النقدية', '/reports/cash-flow'),
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.hourglass_empty, 'تقادم الذمم', '/reports/aging'),
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.compare_arrows, 'المطابقة البنكية', '/reports/reconciliation'),
-                    if (_canShow(context, ['post_entry', 'manage_accounts']))
-                      const _SidebarItem(
-                          Icons.donut_large, 'الموازنات', '/reports/budgets'),
-                  ],
-                ),
-
-                // ---- النظام ----
-                _buildCollapsibleSection(
-                  context,
-                  title: 'النظام',
-                  icon: Icons.admin_panel_settings,
-                  items: [
-                    if (_canShow(context, ['manage_users']))
-                      const _SidebarItem(Icons.group, 'المستخدمين', '/users'),
-                    if (_canShow(context, ['manage_users']))
-                      const _SidebarItem(Icons.security, 'الأدوار والصلاحيات', '/roles'),
-                    if (_canShow(context, ['manage_users']))
-                      const _SidebarItem(Icons.history, 'سجل التدقيق', '/audit'),
-                    const _SidebarItem(Icons.person, 'الملف الشخصي', '/profile'),
-                    if (_canShow(context, ['system_config']))
-                      const _SidebarItem(Icons.settings, 'الإعدادات', '/settings'),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          // ============================================================
-          // Footer - معلومات الإصدار
-          // ============================================================
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: isDark ? const Color(0xFF1C1C1E) : AppColors.sidebarDivider),
-              ),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1A3A5C) : AppColors.primaryContainer,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        'v3.0.0',
-                        style: AppTextStyles.labelSmall.copyWith(
-                          color: isDark ? DarkText.primary : AppColors.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'YAseen ERP © 2026',
-                      style: AppTextStyles.labelSmall.copyWith(
-                        color: isDark ? DarkText.textLight : AppColors.sidebarSectionHeader,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'جميع الحقوق محفوظة',
-                  style: AppTextStyles.labelSmall.copyWith(
-                    color: isDark ? DarkText.hint : AppColors.textHint,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+  @override
+  void initState() {
+    super.initState();
+    _expanded = {_groupForRoute(widget.currentRoute)};
+    ModuleVisibility.instance.addListener(_onVisibilityChanged);
   }
 
-  // ============================================================
-  // دوال مساعدة
-  // ============================================================
+  void _onVisibilityChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    ModuleVisibility.instance.removeListener(_onVisibilityChanged);
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant SidebarWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentRoute != widget.currentRoute) {
+      final groupId = _groupForRoute(widget.currentRoute);
+      if (groupId.isNotEmpty) _expanded.add(groupId);
+    }
+  }
+
+  // ─────────────────────── تعريف المجموعات ───────────────────────
+
+  List<_SidebarGroup> _groups(BuildContext context) {
+    return [
+      // ══ 2. المحاسبة والمالية ══
+      _SidebarGroup(
+        id: 'accounting',
+        title: 'المحاسبة والمالية',
+        icon: Icons.menu_book_outlined,
+        items: [
+          if (_canShow(context, ['post_entry', 'create_entry']))
+            const _SidebarItem(
+                Icons.post_add_outlined, 'قيود اليومية', '/journal-entries'),
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(
+                Icons.account_tree_outlined, 'دليل الحسابات', '/chart-of-accounts'),
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(
+                Icons.library_books_outlined, 'دفتر الأستاذ العام', '/general-ledger'),
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(
+                Icons.flag_outlined, 'الأرصدة الافتتاحية', '/opening-balances'),
+          if (_canShow(context, ['post_entry', 'open_period', 'close_period']))
+            const _SidebarItem(
+                Icons.calendar_month_outlined, 'الفترات المالية', '/fiscal-periods'),
+          if (_canShow(context, ['post_entry', 'create_entry']))
+            const _SidebarItem(
+                Icons.repeat_outlined, 'القيود المتكررة', '/recurring-entries'),
+        ],
+      ),
+
+      // ══ 3. المبيعات ونقاط البيع ══
+      // كل عنصر هنا مقيّد برمز الصلاحية الحقيقي الذي يفرضه الخادم على
+      // الراوتر المقابل (`api_routers\pos.py` و`sales.py` و`invoices.py`).
+      // قبل ذلك كان هذا القسم — وهو الأكثر استخداماً — ظاهراً للجميع،
+      // فيرى محاسبٌ أو مدقّقٌ شاشات لا يملك صلاحيتها ويصطدم بـ403 عند
+      // أول ضغطة. الإخفاء هنا لا يُغني عن حرس الراوتر؛ الخادم يبقى الحاكم.
+      _SidebarGroup(
+        id: 'sales',
+        title: 'المبيعات ونقاط البيع',
+        icon: Icons.point_of_sale_outlined,
+        items: [
+          if (_canShow(context, ['pos.sell', 'pos.open_session', 'pos.view_sales']))
+            const _SidebarItem(Icons.point_of_sale, 'نقطة البيع', '/pos'),
+          if (_canShow(context, ['pos.view_sales', 'pos.sell']))
+            const _SidebarItem(Icons.receipt_outlined, 'إيصالات نقطة البيع',
+                '/pos/receipts'),
+          if (_canShow(context, ['invoicing.view_invoice', 'invoicing.create_invoice']))
+            const _SidebarItem(Icons.receipt_long_outlined, 'الفواتير', '/invoices'),
+          if (_canShow(context, ['sales.view_quotation', 'sales.create_quotation']))
+            const _SidebarItem(Icons.request_quote_outlined, 'عروض الأسعار',
+                '/sales/quotes'),
+          if (_canShow(context, ['sales.view_order', 'sales.create_order']))
+            const _SidebarItem(Icons.shopping_bag_outlined, 'أوامر البيع',
+                '/sales/orders'),
+          if (_canShow(context, ['sales.view_delivery', 'sales.create_delivery']))
+            const _SidebarItem(Icons.local_shipping_outlined, 'أذون التسليم',
+                '/sales/deliveries'),
+          if (_canShow(context, ['sales.view_picking', 'sales.pick_picking']))
+            const _SidebarItem(Icons.inventory_outlined, 'أوامر التحضير',
+                '/sales/picking'),
+          if (_canShow(context, ['sales.view_shipping', 'sales.create_shipping']))
+            const _SidebarItem(Icons.rocket_launch_outlined, 'الشحن',
+                '/sales/shipping'),
+          if (_canShow(context, ['invoicing.return_invoice', 'pos.return']))
+            const _SidebarItem(Icons.assignment_return_outlined,
+                'مرتجعات المبيعات', '/returns/sales'),
+        ],
+      ),
+
+      // ══ 4. المشتريات والمخزون ══
+      _SidebarGroup(
+        id: 'purchasing',
+        title: 'المشتريات والمخزون',
+        icon: Icons.warehouse_outlined,
+        items: [
+          if (_canShow(
+              context, ['purchasing.view_order', 'purchasing.create_order']))
+            const _SidebarItem(Icons.add_shopping_cart, 'أوامر الشراء',
+                '/purchase-orders'),
+          if (_canShow(context, ['purchasing.receive_order']))
+            const _SidebarItem(Icons.move_to_inbox_outlined, 'استلام البضاعة',
+                '/purchase/grn'),
+          if (_canShow(context, ['purchasing.view_order', 'purchasing.post_order']))
+            const _SidebarItem(Icons.compare_arrows, 'مطابقة الفواتير',
+                '/purchase/matching'),
+          if (_canShow(context, ['purchasing.return_order']))
+            const _SidebarItem(Icons.keyboard_return_outlined,
+                'مرتجعات المشتريات', '/returns/purchases'),
+          if (_canShow(context, ['inventory.create_movement', 'products.view_product']))
+            const _SidebarItem(Icons.warehouse, 'المخزون', '/inventory'),
+          if (_canShow(context, ['inventory.create_movement', 'products.view_product']))
+            const _SidebarItem(Icons.style_outlined, 'كشف حركة الصنف',
+                '/inventory/item-card'),
+          if (_canShow(context, ['products.view_product', 'products.create_product']))
+            const _SidebarItem(Icons.inventory_2_outlined, 'المنتجات', '/products'),
+          if (_canShow(context, ['products.view_product', 'products.create_product']))
+            const _SidebarItem(Icons.category_outlined, 'التصنيفات', '/categories'),
+        ],
+      ),
+
+      // ══ 5. العملاء والموردون والخزينة ══
+      _SidebarGroup(
+        id: 'partners',
+        title: 'العملاء والموردون والخزينة',
+        icon: Icons.handshake_outlined,
+        items: [
+          if (_canShow(context, ['customers.view_customer', 'customers.create_customer']))
+            const _SidebarItem(Icons.people_outline, 'العملاء', '/customers'),
+          if (_canShow(
+              context, ['suppliers.view_supplier', 'suppliers.create_supplier']))
+            const _SidebarItem(Icons.local_shipping_outlined, 'الموردون',
+                '/suppliers'),
+          if (_canShow(context, ['funds.view_fund', 'funds.deposit', 'funds.withdraw']))
+            const _SidebarItem(
+                Icons.account_balance_wallet_outlined, 'الصناديق', '/funds'),
+          if (_canShow(context, ['payments.view_payment', 'payments.create_payment']))
+            const _SidebarItem(Icons.payments_outlined, 'المدفوعات', '/payments'),
+          if (_canShow(context, ['view_cheques', 'system_config']))
+            const _SidebarItem(Icons.savings_outlined, 'الشيكات', '/cheques'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(
+                Icons.currency_exchange, 'العملات', '/currencies'),
+        ],
+      ),
+
+      // ══ 6. الأصول والرواتب والمشاريع ══
+      _SidebarGroup(
+        id: 'assets_hr',
+        title: 'الأصول والرواتب والمشاريع',
+        icon: Icons.business_outlined,
+        items: [
+          if (_canShow(context, ['assets.run_depreciation', 'system_config']))
+            const _SidebarItem(Icons.business, 'الأصول الثابتة', '/fixed-assets'),
+          if (_canShow(context, ['system_config', 'post_entry']))
+            const _SidebarItem(Icons.apartment, 'سجل الأصول', '/assets'),
+          if (_canShow(context, ['view_payroll', 'system_config']))
+            const _SidebarItem(Icons.badge_outlined, 'الرواتب والسلف', '/payroll'),
+          // شاشات `/hr/*` لا تفرض عليها `api_routers\hr.py` أي صلاحية على
+          // الخادم بعد. نُقيّدها هنا برموز الرواتب لأنها الشاشات الأقرب
+          // موضوعاً، مع تسجيل الفجوة في التقرير: الحجب في الواجهة وحده
+          // ليس أماناً، والمطلوب لاحقاً فرض `payroll.view_payroll` هناك.
+          if (_canShow(context, ['view_payroll', 'system_config']))
+            const _SidebarItem(Icons.payments, 'مسير الرواتب', '/hr/payroll'),
+          if (_canShow(context, ['view_payroll', 'system_config']))
+            const _SidebarItem(Icons.schedule, 'سجلات الدوام', '/hr/timesheets'),
+          if (_canShow(context, ['view_payroll', 'system_config']))
+            const _SidebarItem(Icons.beach_access_outlined, 'طلبات الإجازة',
+                '/hr/leave-requests'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.work_outline, 'المشاريع', '/projects'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(
+                Icons.account_tree_outlined, 'قوائم المواد (BOM)', '/manufacturing/boms'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.precision_manufacturing_outlined,
+                'أوامر التصنيع', '/manufacturing/work-orders'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.calendar_view_month, 'تخطيط الإنتاج',
+                '/manufacturing/planning'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(
+                Icons.insights, 'انحرافات التصنيع', '/manufacturing/variance'),
+        ],
+      ),
+
+      // ══ 7. التقارير المالية ══
+      _SidebarGroup(
+        id: 'reports',
+        title: 'التقارير المالية',
+        icon: Icons.pie_chart_outline,
+        items: [
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(
+                Icons.balance_outlined, 'ميزان المراجعة', '/reports/trial-balance'),
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(Icons.show_chart, 'قائمة الدخل',
+                '/reports/income-statement'),
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(Icons.assessment_outlined, 'الميزانية العمومية',
+                '/reports/balance-sheet'),
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(Icons.water_drop_outlined, 'التدفقات النقدية',
+                '/reports/cash-flow'),
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(
+                Icons.hourglass_bottom_outlined, 'أعمار الديون', '/reports/aging'),
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(Icons.rule_outlined, 'المطابقة البنكية',
+                '/reports/reconciliation'),
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(
+                Icons.donut_large, 'الموازنات التقديرية', '/reports/budgets'),
+        ],
+      ),
+
+      // ══ 8. الإدارة والإعدادات ══
+      _SidebarGroup(
+        id: 'admin',
+        title: 'الإدارة والإعدادات',
+        icon: Icons.admin_panel_settings_outlined,
+        items: [
+          if (_canShow(context, ['manage_users']))
+            const _SidebarItem(Icons.group_outlined, 'المستخدمون', '/users'),
+          if (_canShow(context, ['manage_users']))
+            const _SidebarItem(Icons.security, 'الأدوار والصلاحيات', '/roles'),
+          if (_canShow(context, ['manage_users']))
+            const _SidebarItem(Icons.history, 'سجل التدقيق', '/audit'),
+          if (_canShow(context, ['create_draft']))
+            const _SidebarItem(Icons.approval_outlined, 'الموافقات', '/approvals'),
+          if (_canShow(context, ['create_draft', 'system_config']))
+            const _SidebarItem(Icons.account_tree, 'مسارات العمل', '/workflows'),
+          const _SidebarItem(Icons.notifications_outlined, 'الإشعارات',
+              '/notifications'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.store_outlined, 'الفروع', '/branches'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.location_city_outlined, 'المراكز', '/centers'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.place_outlined, 'المواقع', '/sites'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.upload_file_outlined, 'مركز الاستيراد',
+                '/import-center'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.table_view, 'معالج الاستيراد', '/interop/import'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.api, 'وحدة التكامل', '/interop/api-console'),
+          const _SidebarItem(Icons.person_outline, 'الملف الشخصي', '/profile'),
+          if (_canShow(context, ['system_config']))
+            const _SidebarItem(Icons.settings_outlined, 'الإعدادات', '/settings'),
+        ],
+      ),
+    ];
+  }
+
+  /// معرّف المجموعة التي تنتمي إليها الصفحة الحالية.
+  String _groupForRoute(String route) {
+    if (route == '/') return '';
+    const map = <String, String>{
+      'accounting': '/journal-entries,/chart-of-accounts,/general-ledger,'
+          '/opening-balances,/fiscal-periods,/recurring-entries,/accounts',
+      'sales': '/pos,/invoices,/sales,/returns/sales',
+      'purchasing': '/purchase-orders,/purchase,/returns/purchases,/inventory,'
+          '/products,/categories',
+      'partners': '/customers,/suppliers,/funds,/payments,/cheques,/currencies',
+      'assets_hr': '/fixed-assets,/assets,/payroll,/hr,/projects,/manufacturing',
+      'reports': '/reports',
+      'admin': '/users,/roles,/audit,/approvals,/workflows,/notifications,'
+          '/branches,/centers,/sites,/import-center,/interop,/profile,/settings',
+    };
+    for (final entry in map.entries) {
+      for (final prefix in entry.value.split(',')) {
+        if (route == prefix || route.startsWith('$prefix/')) return entry.key;
+      }
+    }
+    return '';
+  }
+
+  bool _isRouteActive(String route) =>
+      widget.currentRoute == route ||
+      (route != '/' && widget.currentRoute.startsWith('$route/'));
 
   // القائمة الجانبية تُبسط لكل أنواع الشركات (§2.3 Modular):
-  // - المؤسسات (is_admin / من يملك صلاحية واسعة) ترى كل الأقسام المتقدمة.
-  // - الدكان الصغير يرى فقط الأقسام المصرّح بها (مبيعات، عملاء، مخزون، نقد).
+  // المؤسسات ترى كل الأقسام المتقدمة، والدكان الصغير يرى المصرّح به فقط.
   bool _canShow(BuildContext context, List<String> required) {
     final auth = context.watch<AuthProvider>();
     if (auth.isSuperAdmin) return true;
@@ -451,142 +356,276 @@ class SidebarWidget extends StatelessWidget {
     return auth.hasAnyPermission(required);
   }
 
-  /// قسم قابل للطي: يفتح تلقائياً عند التنقّل داخل إحدى روابطه.
-  Widget _buildCollapsibleSection(
-    BuildContext context, {
-    required String title,
-    required IconData icon,
-    required List<_SidebarItem> items,
-  }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final anyVisible = items.isNotEmpty;
-    if (!anyVisible) return const SizedBox.shrink();
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark(context);
+    final auth = context.watch<AuthProvider>();
 
-    final selectedItem = items
-        .where((it) =>
-            currentRoute == it.route ||
-            (it.route != '/' && currentRoute.startsWith(it.route)))
-        .toList();
-    final isOpen = selectedItem.isNotEmpty;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Divider(height: 4),
-        Theme(
-          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-            childrenPadding: const EdgeInsets.only(bottom: 4),
-            initiallyExpanded: isOpen,
-            leading: Icon(
-              icon,
-              size: 22,
-              color: isOpen
-                  ? AppColors.sidebarIconSelected
-                  : (isDark ? Colors.white54 : AppColors.sidebarIcon),
-            ),
-            title: Text(
-              title,
-              style: AppTextStyles.sectionHeader.copyWith(
-                color: isOpen
-                    ? (isDark ? Colors.white : AppColors.primary)
-                    : (isDark ? DarkText.hint : AppColors.sidebarSectionHeader),
-              ),
-            ),
-            iconColor: isDark ? Colors.white54 : AppColors.sidebarIcon,
-            collapsedIconColor: isDark ? Colors.white54 : AppColors.sidebarIcon,
-            shape: const Border(),
-            collapsedShape: const Border(),
-            children: [
-              for (final item in items)
-                _buildMenuItem(
-                  context,
-                  icon: item.icon,
-                  label: item.label,
-                  route: item.route,
-                  isSelected: currentRoute == item.route ||
-                      (item.route != '/' &&
-                          currentRoute.startsWith(item.route)),
-                ),
-            ],
+    // القائمة الجانبية سوداء عالية التباين في الوضعين (نهاري/داكن).
+    return Container(
+      width: AppDimens.sidebarWidth,
+      decoration: const BoxDecoration(
+        color: AppColors.sidebarBackground,
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 14,
+            offset: Offset(2, 0),
           ),
-        ),
-      ],
+        ],
+      ),
+      child: Column(
+        children: [
+          _buildHeader(isDark),
+          _buildUserCard(context, isDark, auth),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 8),
+              children: [
+                // ══ 1. لوحة القيادة ══
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+                  child: _buildMenuItem(
+                    context,
+                    icon: Icons.dashboard_outlined,
+                    label: 'لوحة القيادة',
+                    route: '/',
+                    isSelected: widget.currentRoute == '/',
+                  ),
+                ),
+                // ══ 2. المساعد الذكي ══
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
+                  child: _buildMenuItem(
+                    context,
+                    icon: Icons.auto_awesome,
+                    label: 'المساعد الذكي',
+                    route: '/ai-assistant',
+                    isSelected: widget.currentRoute == '/ai-assistant',
+                  ),
+                ),
+                for (final group in _groups(context))
+                  if (group.items.isNotEmpty) _buildGroup(context, group, isDark),
+              ],
+            ),
+          ),
+          _buildFooter(context, isDark),
+        ],
+      ),
     );
   }
 
-  /// قسم «نقطة البيع» مع تمييز بصري (حدود + خلفية متدرجة) ليكون بارزاً ومستقراً.
-  Widget _buildPosSection(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isMain = currentRoute == '/pos';
-    final isReceipts = currentRoute.startsWith('/pos/receipts');
-    final isOpen = isMain || isReceipts;
+  // ─────────────────────── الرأس ───────────────────────
+
+  Widget _buildHeader(bool isDark) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? const Color(0xFF2E4A70) : AppColors.primaryContainer,
-        ),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: isDark
-              ? [const Color(0xFF1B2A44), isDark ? const Color(0xFF17191E) : AppColors.sidebarBackground]
-              : [
-                  AppColors.primaryContainer.withValues(alpha: 0.30),
-                  Colors.transparent,
-                ],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+          colors: [Color(0xFF1E3A8A), AppColors.sidebarBackgroundSolid],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
       ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-          childrenPadding: const EdgeInsets.only(bottom: 4),
-          initiallyExpanded: isOpen,
-          leading: Icon(
-            Icons.point_of_sale,
-            size: 22,
-            color: isOpen
-                ? AppColors.sidebarIconSelected
-                : isDark
-                    ? Colors.white54
-                    : AppColors.sidebarIcon,
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(AppDimens.radiusSmall),
+            ),
+            child: const Icon(Icons.account_balance, size: 24, color: Colors.white),
           ),
-          title: Text(
-            'نقطة البيع',
-            style: AppTextStyles.sectionHeader.copyWith(
-              color: isOpen
-                  ? (isDark ? Colors.white : AppColors.primary)
-                  : (isDark ? DarkText.hint : AppColors.sidebarSectionHeader),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'YAseen ERP',
+                  style: AppTextStyles.titleMedium.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  'نظام محاسبي متكامل',
+                  style: AppTextStyles.labelSmall.copyWith(
+                    color: Colors.white.withValues(alpha: 0.72),
+                    fontSize: 10.5,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
-          iconColor: isDark ? Colors.white54 : AppColors.sidebarIcon,
-          collapsedIconColor: isDark ? Colors.white54 : AppColors.sidebarIcon,
-          shape: const Border(),
-          collapsedShape: const Border(),
+        ],
+      ),
+    );
+  }
+
+  // ─────────────────────── بطاقة المستخدم ───────────────────────
+
+  Widget _buildUserCard(BuildContext context, bool isDark, AuthProvider auth) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: AppColors.sidebarHover,
+          borderRadius: BorderRadius.circular(AppDimens.radiusSmall),
+          border: Border.all(
+            color: AppColors.sidebarDivider,
+            width: 0.8,
+          ),
+        ),
+        child: Row(
           children: [
-            _buildMenuItem(
-              context,
-              icon: Icons.shopping_cart,
-              label: 'الشاشة الرئيسية',
-              route: '/pos',
-              isSelected: isMain,
+            CircleAvatar(
+              radius: 15,
+              backgroundColor: AppColors.primaryFor(context),
+              child: const Icon(Icons.person, color: Colors.white, size: 17),
             ),
-            _buildMenuItem(
-              context,
-              icon: Icons.receipt_long,
-              label: 'إيصالات نقطة البيع',
-              route: '/pos/receipts',
-              isSelected: isReceipts,
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    auth.username ?? 'مدير النظام',
+                    style: AppTextStyles.labelLarge.copyWith(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.sidebarText,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    (auth.user?['email'] as String?)?.isNotEmpty == true
+                        ? auth.user!['email'] as String
+                        : (auth.roles.isNotEmpty ? auth.roles.first : 'مستخدم'),
+                    style: AppTextStyles.labelSmall.copyWith(
+                      fontSize: 10,
+                      color: AppColors.sidebarTextMuted,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            Tooltip(
+              message: 'تسجيل الخروج',
+              child: InkWell(
+                onTap: () => _confirmLogout(context),
+                borderRadius: BorderRadius.circular(AppDimens.radiusChip),
+                child: const Padding(
+                  padding: EdgeInsets.all(5),
+                  child: Icon(
+                    Icons.logout,
+                    size: 17,
+                    color: AppColors.sidebarTextMuted,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+
+  // ─────────────────────── مجموعة قابلة للطي ───────────────────────
+
+  Widget _buildGroup(BuildContext context, _SidebarGroup group, bool isDark) {
+    final isOpen = _expanded.contains(group.id);
+    final hasActive = group.items.any((it) => _isRouteActive(it.route));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(
+          height: 1,
+          thickness: 0.6,
+          color: AppColors.sidebarDivider,
+        ),
+        InkWell(
+          onTap: () => setState(() {
+            if (isOpen) {
+              _expanded.remove(group.id);
+            } else {
+              _expanded.add(group.id);
+            }
+          }),
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+                horizontal: 12, vertical: 9),
+            child: Row(
+              children: [
+                Icon(
+                  group.icon,
+                  size: 17,
+                  color: hasActive
+                      ? AppColors.sidebarText
+                      : AppColors.sidebarSectionHeader,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    group.title,
+                    style: AppTextStyles.labelMedium.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.1,
+                      color: hasActive
+                          ? AppColors.sidebarText
+                          : AppColors.sidebarSectionHeader,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                AnimatedRotation(
+                  turns: isOpen ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: const Icon(
+                    Icons.expand_more,
+                    size: 16,
+                    color: AppColors.sidebarSectionHeader,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        AnimatedCrossFade(
+          firstChild: const SizedBox(width: double.infinity, height: 0),
+          secondChild: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final item in group.items)
+                if (!ModuleVisibility.instance.isHidden(item.route))
+                  _buildMenuItem(
+                    context,
+                    icon: item.icon,
+                    label: item.label,
+                    route: item.route,
+                    isSelected: _isRouteActive(item.route),
+                  ),
+            ],
+          ),
+          crossFadeState:
+              isOpen ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          duration: const Duration(milliseconds: 170),
+          sizeCurve: Curves.easeOutCubic,
+        ),
+      ],
+    );
+  }
+
+  // ─────────────────────── عنصر قائمة ───────────────────────
 
   Widget _buildMenuItem(
     BuildContext context, {
@@ -596,75 +635,130 @@ class SidebarWidget extends StatelessWidget {
     bool isSelected = false,
     bool enabled = true,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // القائمة سوداء دائماً: النشط أبيض على أزرق داكن، وغيره أبيض/رمادي فاتح.
     final Color iconColor = isSelected
         ? AppColors.sidebarIconSelected
         : enabled
-            ? (isDark ? Colors.white54 : AppColors.sidebarIcon)
-            : AppColors.textHint;
+            ? AppColors.sidebarIcon
+            : AppColors.sidebarTextMuted;
     final Color textColor = isSelected
-        ? (isDark ? Colors.white : AppColors.primary)
+        ? AppColors.sidebarTextSelected
         : enabled
-            ? (isDark ? Colors.white70 : AppColors.sidebarText)
-            : AppColors.textHint;
-    return ListTile(
-      leading: Icon(icon, color: iconColor, size: 22),
-      title: Text(
-        label,
-        style: (isSelected ? AppTextStyles.navItemSelected : AppTextStyles.navItem)
-            .copyWith(color: textColor),
+            ? AppColors.sidebarText
+            : AppColors.sidebarTextMuted;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0.5),
+      child: Material(
+        color: isSelected ? AppColors.sidebarSelected : Colors.transparent,
+        borderRadius: BorderRadius.circular(AppDimens.radiusSmall),
+        child: InkWell(
+          onTap: enabled
+              ? () {
+                  if (route != widget.currentRoute) context.go(route);
+                }
+              : null,
+          borderRadius: BorderRadius.circular(AppDimens.radiusSmall),
+          hoverColor: AppColors.sidebarHover,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                Icon(icon, size: 17, color: iconColor),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: AppTextStyles.navItem.copyWith(
+                      color: textColor,
+                      fontSize: 12.5,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                ),
+                if (isSelected)
+                  Container(
+                    width: 3,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      color: AppColors.sidebarAccent,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
-      trailing: isSelected
-          ? Container(
-              width: 4,
-              height: 24,
-              decoration: BoxDecoration(
-                color: AppColors.sidebarIconSelected,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            )
-          : null,
-      selected: isSelected,
-      selectedTileColor: isDark ? const Color(0xFF23262D) : AppColors.sidebarSelected,
-      enabled: enabled,
-      onTap: enabled
-          ? () {
-              if (route != currentRoute) {
-                context.go(route);
-              }
-            }
-          : null,
-      hoverColor: isDark ? const Color(0xFF23262D) : AppColors.sidebarSelected,
-      splashColor: AppColors.primaryContainer,
     );
   }
 
-  void _showLogoutDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تسجيل الخروج'),
-        content: const Text('هل أنت متأكد من رغبتك في تسجيل الخروج؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
+  // ─────────────────────── التذييل ───────────────────────
+
+  Widget _buildFooter(BuildContext context, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: const BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: AppColors.sidebarDivider,
+            width: 0.6,
           ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              final auth = context.read<AuthProvider>();
-              await auth.logout();
-              if (context.mounted) context.go('/login');
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('تسجيل الخروج'),
+        ),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: AppColors.sidebarSelected,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  'v3.0.0',
+                  style: AppTextStyles.labelSmall.copyWith(
+                    fontSize: 9.5,
+                    color: AppColors.sidebarText,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'YAseen ERP © 2026',
+                style: AppTextStyles.labelSmall.copyWith(
+                  fontSize: 9.5,
+                  color: AppColors.sidebarSectionHeader,
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  // ─────────────────────── تسجيل الخروج ───────────────────────
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final ok = await AppDialog.confirm(
+      context,
+      title: 'تسجيل الخروج',
+      message: 'هل تريد إنهاء الجلسة الحالية؟ ستحتاج إلى إدخال بياناتك للدخول مجدداً.',
+      confirmLabel: 'تسجيل الخروج',
+      icon: Icons.logout,
+      danger: true,
+    );
+    if (ok != true || !context.mounted) return;
+    final auth = context.read<AuthProvider>();
+    await auth.logout();
+    if (context.mounted) context.go('/login');
   }
 }

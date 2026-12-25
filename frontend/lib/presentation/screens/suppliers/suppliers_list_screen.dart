@@ -12,6 +12,8 @@ import '../../../theme/app_dimensions.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_state.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/app_dialog.dart';
 
 class SuppliersListScreen extends StatefulWidget {
   const SuppliersListScreen({super.key});
@@ -107,7 +109,7 @@ class _SuppliersListScreenState extends State<SuppliersListScreen> {
                   ? IconButton(icon: const Icon(Icons.clear, size: 18), onPressed: () => setState(() => _searchText = ''))
                   : null,
                 filled: true,
-                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.3),
+                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppDimens.radiusInput), borderSide: BorderSide.none),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 isDense: true,
@@ -376,33 +378,20 @@ class _SuppliersListScreenState extends State<SuppliersListScreen> {
       final result = await SupplierRepository.updateSupplier(updated);
       if (result != null) {
         _loadSuppliers();
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم تغيير حالة المورد إلى ${_getStatusText(newStatus)}'), backgroundColor: AppColors.success));
+        if (mounted) AppToast.success(context, 'تم تغيير حالة المورد إلى ${_getStatusText(newStatus)}');
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('فشل تغيير الحالة: ${ErrorUtils.sanitize(e)}'), backgroundColor: AppColors.danger));
+      if (mounted) AppToast.error(context, 'فشل تغيير الحالة: ${ErrorUtils.sanitize(e)}');
     }
   }
 
   Future<void> _deleteSupplier(Supplier supplier) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تأكيد الحذف'),
-        content: Text('هل أنت متأكد من حذف المورد "${supplier.name}"؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-            child: const Text('حذف'),
-          ),
-        ],
-      ),
+    final confirm = await AppDialog.confirm(
+      context,
+      title: 'تأكيد الحذف',
+      message: 'هل أنت متأكد من حذف المورد "${supplier.name}"؟',
+      confirmLabel: 'حذف',
+      danger: true,
     );
 
     if (confirm == true) {
@@ -410,9 +399,7 @@ class _SuppliersListScreenState extends State<SuppliersListScreen> {
       if (!mounted) return;
       if (success) {
         _loadSuppliers();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم حذف المورد بنجاح')),
-        );
+        AppToast.info(context, 'تم حذف المورد بنجاح');
       }
     }
   }
@@ -422,34 +409,30 @@ class _SuppliersListScreenState extends State<SuppliersListScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('تصفية الموردين'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RadioListTile<String>(
-              title: const Text('الكل'),
-              value: 'all',
-              groupValue: _filterStatus,
-              onChanged: (value) => setState(() => _filterStatus = value!),
-            ),
-            RadioListTile<String>(
-              title: const Text('نشط'),
-              value: 'active',
-              groupValue: _filterStatus,
-              onChanged: (value) => setState(() => _filterStatus = value!),
-            ),
-            RadioListTile<String>(
-              title: const Text('غير نشط'),
-              value: 'inactive',
-              groupValue: _filterStatus,
-              onChanged: (value) => setState(() => _filterStatus = value!),
-            ),
-            RadioListTile<String>(
-              title: const Text('معلق'),
-              value: 'suspended',
-              groupValue: _filterStatus,
-              onChanged: (value) => setState(() => _filterStatus = value!),
-            ),
-          ],
+        content: RadioGroup<String>(
+          groupValue: _filterStatus,
+          onChanged: (value) => setState(() => _filterStatus = value!),
+          child: const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioListTile<String>(
+                title: Text('الكل'),
+                value: 'all',
+              ),
+              RadioListTile<String>(
+                title: Text('نشط'),
+                value: 'active',
+              ),
+              RadioListTile<String>(
+                title: Text('غير نشط'),
+                value: 'inactive',
+              ),
+              RadioListTile<String>(
+                title: Text('معلق'),
+                value: 'suspended',
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(

@@ -3,6 +3,7 @@ import '../../../services/api_service.dart';
 import '../../../utils/error_utils.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../../presentation/widgets/app_toast.dart';
 
 class TimesheetScreen extends StatefulWidget {
   const TimesheetScreen({super.key});
@@ -67,8 +68,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
       await _load();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+      AppToast.success(context, ErrorUtils.sanitize(e));
     }
   }
 
@@ -114,7 +114,10 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                 : _error != null
                     ? Center(child: Text(_error!, style: const TextStyle(color: Colors.red)))
                     : _records.isEmpty
-                        ? const EmptyState(message: 'لا سجلات حضور')
+                        ? const EmptyState(
+                            icon: Icons.access_time,
+                            title: 'لا سجلات حضور',
+                          )
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.builder(

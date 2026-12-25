@@ -390,7 +390,10 @@ class JournalEntry:
         reversal_entry = JournalEntry(
             id=JournalEntryId.generate(),
             date=utc_now(),
-            description=f"REVERSAL: {self.description}" + (f" - {reason}" if reason else ""),
+            description=(
+                f"REVERSAL [{self.id}]: {self.description}"
+                + (f" - {reason}" if reason else "")
+            ),
             lines=reversed_lines,
             reverses_entry_id=self.id
         )

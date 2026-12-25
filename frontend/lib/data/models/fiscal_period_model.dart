@@ -1,5 +1,7 @@
 // frontend/lib/data/models/fiscal_period_model.dart
 /// نموذج الفترة المالية
+library;
+
 
 class FiscalPeriodModel {
   final String id;

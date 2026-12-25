@@ -15,6 +15,7 @@ from typing import List, Dict, Any, Optional, Tuple, Set
 
 from core.domain.accounting.entities import JournalEntry, JournalLine
 from core.domain.accounting.interfaces import IUnitOfWork
+from core.domain.shared.clock import business_today
 from core.domain.shared.value_objects import AccountCode, Money
 
 import logging
@@ -171,7 +172,9 @@ class TrialBalanceService:
         per account.
         """
         if as_of is None:
-            as_of = datetime.now(timezone.utc).date()
+            # تاريخ العمل المحلي: تاريخ UTC يُسقط قيود الساعات الأولى من
+            # اليوم المحلي من ميزان المراجعة.
+            as_of = business_today()
 
         report = TrialBalanceReport(as_of_date=as_of, currency=currency)
         account_balances: Dict[str, Dict[str, Any]] = {}
@@ -227,7 +230,7 @@ class TrialBalanceService:
     ) -> AccountBalance:
         """Get the running balance for a single account."""
         if as_of is None:
-            as_of = datetime.now(timezone.utc).date()
+            as_of = business_today()
 
         debit = Decimal("0")
         credit = Decimal("0")
@@ -268,7 +271,7 @@ class TrialBalanceService:
         - Flags any per-currency imbalances
         """
         if as_of is None:
-            as_of = datetime.now(timezone.utc).date()
+            as_of = business_today()
 
         entries = self._get_posted_entries(as_of)
         total_debit = Decimal("0")

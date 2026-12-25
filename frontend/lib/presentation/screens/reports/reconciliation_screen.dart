@@ -11,6 +11,8 @@ import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/ai_explain_button.dart';
 
 class ReconciliationScreen extends StatefulWidget {
   const ReconciliationScreen({super.key});
@@ -32,7 +34,7 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
   DateTime _asOfDate = DateTime.now();
   final _openingController = TextEditingController();
   final _statementController = TextEditingController();
-  String _currencySymbol = 'د.ع';
+  String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
 
   @override
   void initState() {
@@ -46,7 +48,7 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
       final res = await _api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? 'د.ع');
+        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
       }
     } catch (_) {}
   }
@@ -146,10 +148,7 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
 
   void _showSnack(String message, {bool isError = true}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(message),
-      backgroundColor: isError ? AppColors.danger : AppColors.success,
-    ));
+    AppToast.error(context, message);
   }
 
   String _statusLabel(String? status) {
@@ -189,7 +188,33 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
         title: const Text('المطابقة البنكية'),
         centerTitle: true,
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadData),
+          AiExplainButton(
+            compact: true,
+            recordKind: 'report',
+            recordId: 'bank_reconciliation',
+            label: 'اشرح المطابقة البنكية',
+            question: 'اشرح حالة المطابقة: ما الفرق بين رصيد الدفاتر وكشف الحساب؟ '
+                'وما البنود غير المطابَقة التي تفسّره؟ وما الإجراء التالي؟',
+            summaryBuilder: () => <String, dynamic>{
+              'report': 'المطابقة البنكية',
+              'currency': _currencySymbol,
+              'funds_count': _funds.length,
+              'as_of_date': DateFormat('yyyy-MM-dd').format(_asOfDate),
+              'selected_fund': _fundName(_selectedFundId) ?? '',
+              'book_balance': _openingController.text.trim(),
+              'statement_balance': _statementController.text.trim(),
+              'reconciliations_count': _reconciliations.length,
+              'reconciliations': _reconciliations.take(20).map((r) => <String, dynamic>{
+                    'fund': (r['fund_name'] ?? r['fund'] ?? '').toString(),
+                    'as_of_date': (r['as_of_date'] ?? '').toString(),
+                    'status': _statusLabel((r['status'] ?? '').toString()),
+                    'statement_balance': (r['statement_balance'] ?? '').toString(),
+                    'book_balance': (r['book_balance'] ?? '').toString(),
+                    'difference': (r['difference'] ?? r['variance'] ?? '').toString(),
+                  }).toList(),
+            },
+          ),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _loadData),
         ],
       ),
       body: Column(
@@ -243,7 +268,7 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
                 style: AppTextStyles.titleMedium),
             const Divider(),
             DropdownButtonFormField<String>(
-              value: _selectedFundId,
+              initialValue: _selectedFundId,
               decoration: const InputDecoration(
                 labelText: 'الصندوق / البنك',
                 border: OutlineInputBorder(),
@@ -310,7 +335,7 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
       child: ListTile(
         onTap: () => _openDetail(recon),
         leading: CircleAvatar(
-          backgroundColor: _statusColor(status).withOpacity(0.1),
+          backgroundColor: _statusColor(status).withValues(alpha: 0.1),
           child: Icon(Icons.compare_arrows, color: _statusColor(status)),
         ),
         title: Text(_fundName(fundId) ?? 'صندوق',
@@ -328,7 +353,7 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
         trailing: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            color: _statusColor(status).withOpacity(0.1),
+            color: _statusColor(status).withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(_statusLabel(status),
@@ -382,7 +407,7 @@ class _ReconciliationDetailSheetState extends State<_ReconciliationDetailSheet> 
   bool _isCompleting = false;
   String? _error;
   List<Map<String, dynamic>> _items = [];
-  String _currencySymbol = 'د.ع';
+  String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
 
   @override
   void initState() {
@@ -396,7 +421,7 @@ class _ReconciliationDetailSheetState extends State<_ReconciliationDetailSheet> 
       final res = await widget.api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? 'د.ع');
+        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
       }
     } catch (_) {}
   }
@@ -445,8 +470,7 @@ class _ReconciliationDetailSheetState extends State<_ReconciliationDetailSheet> 
         item['is_matched'] = !matched;
       });
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -491,8 +515,7 @@ class _ReconciliationDetailSheetState extends State<_ReconciliationDetailSheet> 
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e))));
+        AppToast.success(context, ErrorUtils.sanitize(e));
       }
     } finally {
       if (mounted) setState(() => _isCompleting = false);
@@ -529,7 +552,7 @@ class _ReconciliationDetailSheetState extends State<_ReconciliationDetailSheet> 
                 padding: const EdgeInsets.all(16),
                 child: Row(
                   children: [
-                    Icon(Icons.compare_arrows, color: AppColors.secondary),
+                    const Icon(Icons.compare_arrows, color: AppColors.secondary),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(widget.fundName,

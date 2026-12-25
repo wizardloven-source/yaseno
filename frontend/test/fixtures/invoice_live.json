@@ -1,0 +1,47 @@
+{
+  "success": true,
+  "message": "تم جلب الفاتورة بنجاح",
+  "data": {
+    "id": "cf894dc1-b319-42e8-817e-dc03e19097bd",
+    "number": "INV-00062",
+    "date": "2026-11-29T18:00:15.535247+03:00",
+    "customer_id": "CUST-M31-TEST",
+    "customer_name": "M31 Test",
+    "site_id": null,
+    "site_name": null,
+    "currency": "USD",
+    "payment_currency": "USD",
+    "payment_type": "credit",
+    "fund_id": null,
+    "status": "posted",
+    "subtotal": 400.0,
+    "tax_amount": 0.0,
+    "total": 400.0,
+    "journal_entry_id": "07445748-8b44-4dec-b28e-d22f0a5b27bc",
+    "notes": "",
+    "lines": [
+      {
+        "line_id": "f9a4ce19-95f6-4406-a19a-7a3704e8393f",
+        "product_code": "M31-1",
+        "product_name": "Item",
+        "quantity": 2.0,
+        "unit_price": 100.0,
+        "total": 200.0,
+        "currency": "USD",
+        "notes": ""
+      },
+      {
+        "line_id": "7aa2ab35-93cf-4fd0-8488-faa6f95c685c",
+        "product_code": "M31-1",
+        "product_name": "Item",
+        "quantity": 2.0,
+        "unit_price": 100.0,
+        "total": 200.0,
+        "currency": "USD",
+        "notes": ""
+      }
+    ],
+    "version": 3
+  },
+  "errors": null
+}

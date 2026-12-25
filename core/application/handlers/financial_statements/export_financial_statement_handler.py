@@ -231,7 +231,17 @@ class ExportFinancialStatementHandler(BaseHandler[ExportFinancialStatementComman
             }
 
     def _export_pdf(self, data: Dict, path: str, user_context: UserContext) -> Dict[str, Any]:
-        """تصدير إلى PDF"""
+        """تصدير إلى PDF.
+
+        ⚠️ حدّ معروف: هذا المولّد يكتب بخطوط Helvetica المدمجة في reportlab،
+        وهي لا تحتوي محارف عربية. أي اسم حساب عربي يخرج مربّعات فارغة، بينما
+        ترويسة التقرير نفسها إنجليزية ثابتة. لا يوجد في البيئة أي مُشكِّل
+        عربي (`arabic_reshaper` و`python-bidi` غير مثبّتين في بيئة التطوير
+        ولا في مجلد runtime المشحون)، وإضافة تبعية جديدة خارج نطاق العمل.
+        التصدير العربي المدعوم هو Excel (`_export_excel`) وواجهة Flutter
+        التي تستخدم خط Cairo. هذا القيد مذكور هنا صراحةً كي لا يُفترض أن
+        مخرجات PDF العربية سليمة.
+        """
         try:
             try:
                 from reportlab.lib import colors

@@ -25,14 +25,14 @@ class DeleteDraftPurchaseOrderHandler(BaseHandler[DeleteDraftPurchaseOrderComman
             if not order:
                 return {
                     "success": False,
-                    "message": f"Purchase order {command.order_id} not found",
+                    "message": "لم يتم العثور على أمر الشراء المطلوب",
                     "order_id": command.order_id
                 }
             
             if order.is_posted:
                 return {
                     "success": False,
-                    "message": "Cannot delete posted purchase order",
+                    "message": "لا يمكن حذف أمر شراء مُرحَّل",
                     "order_id": command.order_id
                 }
             
@@ -44,6 +44,6 @@ class DeleteDraftPurchaseOrderHandler(BaseHandler[DeleteDraftPurchaseOrderComman
             
             return {
                 "success": result,
-                "message": "Purchase order deleted successfully" if result else "Failed to delete purchase order",
+                "message": "تم حذف أمر الشراء بنجاح" if result else "تعذّر حذف أمر الشراء",
                 "order_id": command.order_id
             }

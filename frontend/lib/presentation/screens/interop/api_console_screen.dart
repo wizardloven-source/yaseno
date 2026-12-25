@@ -60,7 +60,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('لوحة API')),
+      appBar: AppBar(title: const Text('لوحة التكامل')),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -95,7 +95,10 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> {
               SelectableText(_token!),
             ],
             if (_token == null && !_isLoading && _error == null)
-              const EmptyState(message: 'لم يتم إصدار رمز بعد'),
+              const EmptyState(
+                icon: Icons.vpn_key_outlined,
+                title: 'لم يتم إصدار رمز بعد',
+              ),
           ],
         ),
       ),

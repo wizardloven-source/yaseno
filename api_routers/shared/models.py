@@ -51,6 +51,50 @@ class JournalLineRequest(BaseModel):
         return v
 
 
+class JournalTemplateLineRequest(BaseModel):
+    """بند داخل قالب قيد محاسبي"""
+
+    account_code: str = Field(..., min_length=3, max_length=20)
+    debit: Decimal = Field(Decimal("0"), ge=0)
+    credit: Decimal = Field(Decimal("0"), ge=0)
+    description: Optional[str] = Field(None, max_length=200)
+    currency: Optional[str] = Field(None, max_length=3)
+
+    @field_validator("credit")
+    @classmethod
+    def validate_debit_credit(cls, v, info):
+        values = info.data
+        debit = values.get("debit", Decimal("0"))
+        if debit > 0 and v > 0:
+            raise ValueError("لا يمكن أن يكون هناك مدين ودائن في نفس الوقت")
+        if debit == 0 and v == 0:
+            raise ValueError("يجب أن يكون هناك مدين أو دائن")
+        return v
+
+
+class CreateJournalTemplateRequest(BaseModel):
+    """طلب إنشاء أو تحديث قالب قيد محاسبي"""
+
+    name: str = Field(..., min_length=2, max_length=200, description="اسم القالب")
+    description: Optional[str] = Field(None, max_length=1000)
+    category: Optional[str] = Field(None, max_length=50)
+    require_balance: bool = True
+    lines: List[JournalTemplateLineRequest] = Field(..., min_length=2)
+
+    @model_validator(mode="after")
+    def validate_balanced(self) -> "CreateJournalTemplateRequest":
+        """التحقق من توازن القالب عند تفعيل شرط التوازن"""
+        if not self.require_balance:
+            return self
+        total_debit = sum(line.debit for line in self.lines)
+        total_credit = sum(line.credit for line in self.lines)
+        if total_debit != total_credit:
+            raise ValueError(
+                f"القالب غير متوازن. مدين: {total_debit}, دائن: {total_credit}"
+            )
+        return self
+
+
 class CreateJournalEntryRequest(BaseModel):
     date: date_type = Field(..., description="تاريخ القيد")
     description: str = Field(..., min_length=3, max_length=500)
@@ -68,6 +112,7 @@ class CreateJournalEntryRequest(BaseModel):
 
 
 class CreateAccountRequest(BaseModel):
+
     code: str = Field(..., min_length=3, max_length=20, pattern=r"^\d+$")
     name: str = Field(..., min_length=2, max_length=100)
     account_type: str = Field(..., description="asset, liability, equity, revenue, expense")
@@ -118,6 +163,26 @@ class InvoiceLineRequest(BaseModel):
     currency: str = Field("USD", min_length=3, max_length=3)
     notes: Optional[str] = None
 
+    # ─── الخصم على مستوى السطر (إضافي، افتراضي صفر = سلوك سابق تماماً) ───
+    # discount_amount له الأولوية إن مُرِّر؛ وإلا تُشتق النسبة من discount_percent.
+    discount_percent: Optional[Decimal] = Field(None, ge=0, le=100)
+    discount_amount: Optional[Decimal] = Field(None, ge=0)
+    # بيان السطر (مرادف لمفهوم "statement" في ورقة المبيعات)
+    statement: Optional[str] = None
+    # مرجع السطر الإداري (لا أثر مالي) — يُقبل حتى على السطر المرحَّل
+    reference: Optional[str] = Field(None, max_length=100)
+
+    @property
+    def resolved_notes(self) -> str:
+        """البيان الموحّد: statement يتقدّم على notes إن وُجد."""
+        if self.statement is not None and self.statement.strip():
+            return self.statement.strip()
+        return (self.notes or "").strip()
+
+    @property
+    def has_discount(self) -> bool:
+        return bool((self.discount_amount or 0) > 0 or (self.discount_percent or 0) > 0)
+
 
 class PostInvoiceRequest(BaseModel):
     force: bool = False
@@ -127,8 +192,19 @@ class CancelInvoiceRequest(BaseModel):
     reason: Optional[str] = None
 
 
+class ReturnInvoiceLineRequest(BaseModel):
+    line_id: str
+    product_code: str
+    product_name: str
+    quantity: Decimal = Field(..., gt=0)
+    unit_price: Decimal = Field(..., ge=0)
+    tax_rate: Decimal = Field(Decimal("0"), ge=0, le=100)
+    tax_amount: Decimal = Field(Decimal("0"), ge=0)
+
+
 class ReturnInvoiceRequest(BaseModel):
     reason: str = Field(..., min_length=2)
+    lines: Optional[List[ReturnInvoiceLineRequest]] = None
 
 
 class CreatePaymentRequest(BaseModel):
@@ -180,6 +256,81 @@ class CreateProductRequest(BaseModel):
     stock_quantity: int = Field(0, ge=0)
     low_stock_threshold: int = Field(10, ge=0)
     currency: str = Field("USD", min_length=3, max_length=3)
+    barcode: Optional[str] = None
+    base_unit: Optional[str] = Field("قطعة", max_length=50)
+    purchase_price: Decimal = Field(Decimal("0"), ge=0)
+    wholesale_price: Decimal = Field(Decimal("0"), ge=0)
+    min_stock: Decimal = Field(Decimal("0"), ge=0)
+    max_stock: Decimal = Field(Decimal("0"), ge=0)
+
+
+class CreateProductUnitRequest(BaseModel):
+    """طلب إضافة وحدة قياس إضافية لمنتج (علبة، كرتونة ...)"""
+
+    unit_name: str = Field(..., min_length=1, max_length=50, description="اسم الوحدة")
+    conversion_factor: Decimal = Field(
+        Decimal("1"), gt=0, description="كم وحدة أساسية داخل هذه الوحدة"
+    )
+    barcode: Optional[str] = Field(None, max_length=50)
+    sale_price: Decimal = Field(Decimal("0"), ge=0)
+    wholesale_price: Decimal = Field(Decimal("0"), ge=0)
+    display_order: int = Field(0, ge=0)
+    is_default_sale: bool = False
+    is_active: bool = True
+
+    @field_validator("barcode")
+    @classmethod
+    def normalize_barcode(cls, v):
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+
+class RecurringEntryLineRequest(BaseModel):
+    """بند داخل قيد دوري مجدول"""
+
+    account_code: str = Field(..., min_length=3, max_length=20)
+    debit: Decimal = Field(Decimal("0"), ge=0)
+    credit: Decimal = Field(Decimal("0"), ge=0)
+    description: Optional[str] = Field(None, max_length=200)
+
+    @field_validator("credit")
+    @classmethod
+    def validate_debit_credit(cls, v, info):
+        values = info.data
+        debit = values.get("debit", Decimal("0"))
+        if debit > 0 and v > 0:
+            raise ValueError("لا يمكن أن يكون هناك مدين ودائن في نفس الوقت")
+        if debit == 0 and v == 0:
+            raise ValueError("يجب أن يكون هناك مدين أو دائن")
+        return v
+
+
+class CreateRecurringEntryRequest(BaseModel):
+    """طلب إنشاء قيد دوري مجدول"""
+
+    title: str = Field(..., min_length=2, max_length=200, description="اسم القيد الدوري")
+    description: Optional[str] = Field(None, max_length=1000)
+    frequency: str = Field("monthly", pattern="^(monthly|quarterly|yearly)$")
+    day_of_month: int = Field(1, ge=1, le=28)
+    start_date: date_type
+    end_date: Optional[date_type] = None
+    auto_post: bool = False
+    currency: str = Field("USD", min_length=3, max_length=3)
+    lines: List[RecurringEntryLineRequest] = Field(..., min_length=2)
+
+    @model_validator(mode="after")
+    def validate_recurring(self) -> "CreateRecurringEntryRequest":
+        total_debit = sum(line.debit for line in self.lines)
+        total_credit = sum(line.credit for line in self.lines)
+        if total_debit != total_credit:
+            raise ValueError(
+                f"القيد الدوري غير متوازن. مدين: {total_debit}, دائن: {total_credit}"
+            )
+        if self.end_date and self.end_date < self.start_date:
+            raise ValueError("تاريخ الانتهاء يجب أن يكون بعد تاريخ البداية")
+        return self
 
 
 class CreateSupplierRequest(BaseModel):
@@ -210,6 +361,11 @@ class CreatePurchaseOrderRequest(BaseModel):
     supplier_name: Optional[str] = None
     currency: str = Field("USD", min_length=3, max_length=3)
     expected_delivery_date: Optional[date] = None
+    # مرجع إداري حر (رقم عرض السعر أو أمر المورد) — اختياري
+    reference: Optional[str] = Field(default=None, max_length=100)
+    # تاريخ المستند كما يراه المستخدم؛ الافتراضي «الآن» على الخادم
+    order_date: Optional[date] = None
+    payment_terms: Optional[str] = None
     notes: Optional[str] = None
     lines: List[PurchaseOrderLineRequest] = Field(..., min_length=1)
 

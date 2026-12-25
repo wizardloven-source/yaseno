@@ -9,10 +9,12 @@ import '../../../utils/error_utils.dart';
 import '../../../utils/money_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
-import '../../widgets/app_widgets.dart';
 import '../../widgets/excel_import_screen.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../../presentation/widgets/app_dialog.dart';
+import '../../widgets/whatsapp_statement_dialog.dart';
 
 class CustomersListScreen extends StatefulWidget {
   const CustomersListScreen({super.key});
@@ -102,7 +104,7 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
               type: ImportEntityType.customers,
             ).then((_) => _loadAll()),
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAll),
+          IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh), onPressed: _loadAll),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(56),
@@ -117,7 +119,7 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
                   ? IconButton(icon: const Icon(Icons.clear, size: 18), onPressed: () => setState(() => _searchText = ''))
                   : null,
                 filled: true,
-                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.3),
+                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppDimens.radiusInput), borderSide: BorderSide.none),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 isDense: true,
@@ -236,9 +238,9 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(AppDimens.radiusCard),
-        border: Border.all(color: color.withOpacity(0.3)),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -268,18 +270,18 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
             const SizedBox(height: 2),
             Row(
               children: [
-                Text('${customer.code}', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                Text(customer.code, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                 if (customer.phone != null && customer.phone!.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  Icon(Icons.phone, size: 12, color: AppColors.textHint),
+                  const Icon(Icons.phone, size: 12, color: AppColors.textHint),
                   const SizedBox(width: 2),
-                  Text(customer.phone!, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  Text(customer.phone!, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                 ],
                 if (customer.city != null && customer.city!.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  Icon(Icons.location_on, size: 12, color: AppColors.textHint),
+                  const Icon(Icons.location_on, size: 12, color: AppColors.textHint),
                   const SizedBox(width: 2),
-                  Text(customer.city!, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  Text(customer.city!, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                 ],
               ],
             ),
@@ -307,8 +309,9 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
           onSelected: (v) => _handleAction(v, customer),
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'statement', child: Row(children: [Icon(Icons.receipt_long, size: 18), SizedBox(width: 8), Text('كشف حساب')])),
+            const PopupMenuItem(value: 'whatsapp', child: Row(children: [Icon(Icons.chat_outlined, size: 18), SizedBox(width: 8), Text('كشف حساب واتساب')])),
             const PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit, size: 18), SizedBox(width: 8), Text('تعديل')])),
-            PopupMenuItem(value: 'toggle', child: Row(children: [Icon(Icons.power_settings_new, size: 18),
+            PopupMenuItem(value: 'toggle', child: Row(children: [const Icon(Icons.power_settings_new, size: 18),
               const SizedBox(width: 8), Text(isActive ? 'إيقاف' : 'تفعيل')])),
             const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete, size: 18, color: AppColors.danger),
               SizedBox(width: 8), Text('حذف', style: TextStyle(color: AppColors.danger))])),
@@ -323,6 +326,7 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
     switch (value) {
       case 'edit': _editCustomer(customer); break;
       case 'statement': _viewStatement(customer); break;
+      case 'whatsapp': _openWhatsAppStatement(customer); break;
       case 'toggle': _toggleStatus(customer); break;
       case 'delete': _deleteCustomer(customer); break;
     }
@@ -340,6 +344,15 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
     context.push('/customers/${customer.id}/statement?name=${Uri.encodeComponent(customer.name)}');
   }
 
+  /// كشف حساب جاهز للإرسال على واتساب (أرقام من قاعدة البيانات فقط).
+  void _openWhatsAppStatement(Customer customer) {
+    showWhatsAppStatementDialog(
+      context,
+      customerId: customer.id,
+      customerName: customer.name,
+    );
+  }
+
   Future<void> _toggleStatus(Customer customer) async {
     final newStatus = customer.status == 'active' ? 'inactive' : 'active';
     final success = await CustomerRepository.changeStatus(customer.id, newStatus);
@@ -347,23 +360,15 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
   }
 
   Future<void> _deleteCustomer(Customer customer) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('حذف العميل'),
-        content: Text('هل أنت متأكد من حذف "${customer.name}"؟'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          AppButton(label: 'حذف', variant: AppButtonVariant.danger, onPressed: () => Navigator.pop(ctx, true)),
-        ],
-      ),
+    final confirm = await AppDialog.confirmDelete(context,
+      title: 'حذف العميل',
+      message: 'هل أنت متأكد من حذف "${customer.name}"؟',
     );
     if (confirm == true) {
       final ok = await CustomerRepository.deleteCustomer(customer.id);
       if (ok) {
         _loadAll();
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم حذف العميل بنجاح'), backgroundColor: AppColors.success));
+        if (mounted) AppToast.success(context, 'تم حذف العميل بنجاح');
       }
     }
   }

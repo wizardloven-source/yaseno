@@ -8,6 +8,8 @@ import '../../../theme/app_text_styles.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/app_dialog.dart';
 
 class WorkflowsScreen extends StatefulWidget {
   const WorkflowsScreen({super.key});
@@ -66,9 +68,7 @@ class _WorkflowsScreenState extends State<WorkflowsScreen> {
   }
 
   void _showError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: AppColors.danger),
-    );
+    AppToast.error(context, msg);
   }
 
   // ── Activate / Deactivate ──────────────────────────────────────────
@@ -85,22 +85,12 @@ class _WorkflowsScreenState extends State<WorkflowsScreen> {
 
   // ── Delete ─────────────────────────────────────────────────────────
   Future<void> _deleteWorkflow(Map<String, dynamic> wf) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('حذف سير العمل'),
-        content: Text('هل أنت متأكد من حذف "${wf['name']}"؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('حذف', style: TextStyle(color: AppColors.danger)),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: 'حذف سير العمل',
+      message: 'هل أنت متأكد من حذف "${wf['name']}"؟',
+      confirmLabel: 'حذف',
+      danger: true,
     );
     if (confirmed != true) return;
     try {
@@ -156,7 +146,7 @@ class _WorkflowsScreenState extends State<WorkflowsScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    value: entityType,
+                    initialValue: entityType,
                     decoration: const InputDecoration(
                       labelText: 'نوع الكيان',
                       border: OutlineInputBorder(),
@@ -307,9 +297,7 @@ class _WorkflowsScreenState extends State<WorkflowsScreen> {
                 label: isEdit ? 'تحديث' : 'إنشاء',
                 onPressed: () async {
                   if (nameCtrl.text.trim().isEmpty) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(
-                      const SnackBar(content: Text('الاسم مطلوب')),
-                    );
+                    AppToast.success(ctx, 'الاسم مطلوب');
                     return;
                   }
                   final payload = {
@@ -410,7 +398,7 @@ class _WorkflowsScreenState extends State<WorkflowsScreen> {
         children: [
           Expanded(
             child: DropdownButtonFormField<String>(
-              value: _filterEntityType,
+              initialValue: _filterEntityType,
               isDense: true,
               decoration: const InputDecoration(
                 labelText: 'نوع الكيان',
@@ -436,7 +424,7 @@ class _WorkflowsScreenState extends State<WorkflowsScreen> {
           const SizedBox(width: 8),
           Expanded(
             child: DropdownButtonFormField<String>(
-              value: _filterStatus,
+              initialValue: _filterStatus,
               isDense: true,
               decoration: const InputDecoration(
                 labelText: 'الحالة',
@@ -492,7 +480,7 @@ class _WorkflowsScreenState extends State<WorkflowsScreen> {
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: CircleAvatar(
-          backgroundColor: _statusColor(status).withOpacity(0.1),
+          backgroundColor: _statusColor(status).withValues(alpha: 0.1),
           child: Icon(
             Icons.account_tree,
             color: _statusColor(status),
@@ -546,7 +534,7 @@ class _WorkflowsScreenState extends State<WorkflowsScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(

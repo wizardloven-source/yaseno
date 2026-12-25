@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:ya_seen_erp_flutter/services/api_service.dart';
-import '../../../utils/error_utils.dart';
 import '../../../utils/error_logger.dart';
-import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
+import '../../widgets/app_toast.dart';
+import '../../../utils/error_utils.dart';
 
 class AccountFormScreen extends StatefulWidget {
   final String? accountCode;
@@ -86,7 +86,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     } catch (e, s) {
       await ErrorLogger.log('acct_form_load_account', e, s);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger));
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     }
   }
@@ -113,17 +113,12 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
         await _api.post('accounts', data: payload);
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(widget.isEditMode ? 'تم تعديل الحساب بنجاح' : 'تم إضافة الحساب بنجاح'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        AppToast.success(context, widget.isEditMode ? 'تم تعديل الحساب بنجاح' : 'تم إضافة الحساب بنجاح');
         Navigator.pop(context, true);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorUtils.sanitize(e)), backgroundColor: AppColors.danger));
+        AppToast.error(context, ErrorUtils.sanitize(e));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -184,7 +179,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _accountType,
+                      initialValue: _accountType,
                       decoration: const InputDecoration(
                         labelText: 'نوع الحساب',
                         border: OutlineInputBorder(),
@@ -201,7 +196,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _parentCode,
+                      initialValue: _parentCode,
                       decoration: const InputDecoration(
                         labelText: 'الحساب الأب (اختياري)',
                         border: OutlineInputBorder(),
@@ -220,7 +215,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _currency,
+                      initialValue: _currency,
                       decoration: const InputDecoration(
                         labelText: 'العملة',
                         border: OutlineInputBorder(),

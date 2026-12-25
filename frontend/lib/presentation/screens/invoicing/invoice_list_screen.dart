@@ -156,7 +156,9 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
             children: [
               Text(
                 formatMoneyCurrency(totalAmount, currency: currency),
-                style: AppTextStyles.moneyMedium,
+                style: AppTextStyles.moneyMedium.copyWith(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
               ),
               const SizedBox(height: 4),
               StatusChip(status: status),

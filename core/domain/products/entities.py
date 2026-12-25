@@ -70,6 +70,12 @@ class Product:
     # === المخزون ===
     stock_quantity: int = 0
     low_stock_threshold: int = 10  # حد التحذير للمخزون المنخفض
+    min_stock: Decimal = Decimal('0')
+    max_stock: Decimal = Decimal('0')
+    base_unit: str = "قطعة"
+    barcode: Optional[str] = None
+    purchase_price: Decimal = Decimal('0')
+    wholesale_price: Decimal = Decimal('0')
     
     # === الحالة ===
     status: ProductStatus = ProductStatus.ACTIVE
@@ -385,6 +391,12 @@ class Product:
         stock_quantity: int = 0,
         low_stock_threshold: int = 10,
         created_by: str = "",
+        barcode: Optional[str] = None,
+        base_unit: str = "قطعة",
+        purchase_price: Decimal = Decimal('0'),
+        wholesale_price: Decimal = Decimal('0'),
+        min_stock: Decimal = Decimal('0'),
+        max_stock: Decimal = Decimal('0'),
     ) -> 'Product':
         """
         مصنع لإنشاء منتج جديد مع حدث الإنشاء
@@ -400,6 +412,12 @@ class Product:
             tax_rate=tax_rate,
             stock_quantity=stock_quantity,
             low_stock_threshold=low_stock_threshold,
+            barcode=barcode,
+            base_unit=base_unit,
+            purchase_price=purchase_price,
+            wholesale_price=wholesale_price,
+            min_stock=min_stock,
+            max_stock=max_stock,
             status=ProductStatus.ACTIVE,
             created_by=created_by,
             updated_by=created_by,

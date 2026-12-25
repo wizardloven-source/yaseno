@@ -10,6 +10,8 @@ import '../../../theme/app_text_styles.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/ai_explain_button.dart';
+import '../../../presentation/widgets/app_table.dart';
 
 class CashFlowScreen extends StatefulWidget {
   const CashFlowScreen({super.key});
@@ -25,7 +27,7 @@ class _CashFlowScreenState extends State<CashFlowScreen> {
   Map<String, dynamic>? _reportData;
   bool _isLoading = false;
   String? _error;
-  String _currencySymbol = 'د.ع';
+  String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
 
   @override
   void initState() {
@@ -39,7 +41,7 @@ class _CashFlowScreenState extends State<CashFlowScreen> {
       final res = await _api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? 'د.ع');
+        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
       }
     } catch (_) {}
   }
@@ -72,8 +74,11 @@ class _CashFlowScreenState extends State<CashFlowScreen> {
     );
     if (picked != null) {
       setState(() {
-        if (isStart) _startDate = picked;
-        else _endDate = picked;
+        if (isStart) {
+          _startDate = picked;
+        } else {
+          _endDate = picked;
+        }
       });
     }
   }
@@ -84,6 +89,23 @@ class _CashFlowScreenState extends State<CashFlowScreen> {
       appBar: AppBar(
         title: const Text('قائمة التدفقات النقدية'),
         centerTitle: true,
+        actions: [
+          AiExplainButton(
+            compact: true,
+            recordKind: 'report',
+            recordId: 'cash_flow',
+            label: 'اشرح التدفقات النقدية',
+            question: 'اشرح هذه القائمة: من أين جاء النقد واستُخدم في ماذا؟ '
+                'وهل التدفق التشغيلي موجب؟ وما دلالة صافي التغير على السيولة؟',
+            summaryBuilder: () => <String, dynamic>{
+              'report': 'قائمة التدفقات النقدية',
+              'from_date': DateFormat('yyyy-MM-dd').format(_startDate),
+              'to_date': DateFormat('yyyy-MM-dd').format(_endDate),
+              'currency': _currencySymbol,
+              'data': _reportData ?? const <String, dynamic>{},
+            },
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -193,7 +215,8 @@ class _CashFlowScreenState extends State<CashFlowScreen> {
                 child: Text('لا توجد بيانات', style: TextStyle(color: AppColors.textSecondary)),
               )
             else
-              DataTable(
+              AppTableSurface(
+child: DataTable(
                 columnSpacing: 24,
                 columns: const [
                   DataColumn(label: Text('البيان')),
@@ -213,11 +236,17 @@ class _CashFlowScreenState extends State<CashFlowScreen> {
                   ]);
                 }).toList(),
               ),
+),
             const Divider(),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('المجموع الفرعي - $title', style: const TextStyle(fontWeight: FontWeight.bold)),
+                Expanded(
+                  child: Text('المجموع الفرعي - $title',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(width: AppDimens.s3),
                 Text(
                   formatMoneyCurrency(subtotal, currency: _currencySymbol),
                   style: AppTextStyles.moneyMedium.copyWith(

@@ -15,7 +15,7 @@ PostgreSQL Repository for Invoicing - يدعم المواقع المرتبطة �
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Optional, List, Dict, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, func, and_, or_, text, update, desc, asc, delete
 from sqlalchemy.orm import Session, selectinload
@@ -74,7 +74,13 @@ def _model_to_domain(model: InvoiceModel) -> Invoice:
             quantity=line_model.quantity,
             unit_price=Money(line_model.unit_price, line_model.currency),
             notes=line_model.notes or "",
-            line_id=str(line_model.id)
+            line_id=str(line_model.id),
+            discount_percent=getattr(line_model, 'discount_percent', Decimal('0')) or Decimal('0'),
+            discount_amount=Money(
+                getattr(line_model, 'discount_amount', Decimal('0')) or Decimal('0'),
+                line_model.currency,
+            ),
+            reference=getattr(line_model, 'reference', None),
         )
         lines.append(line)
     
@@ -256,7 +262,14 @@ class PostgresInvoiceRepository(IInvoiceRepository):
         self._sync_invoice_lines(invoice)
     
     def _sync_invoice_lines(self, invoice: Invoice) -> None:
-        """مزامنة أسطر الفاتورة (حذف + إضافة)"""
+        """مزامنة أسطر الفاتورة (حذف + إضافة) مع الحفاظ على هوية السطر.
+
+        ⚠️ قانون: `line_id` هوية ثابتة للسطر عبر الحفظ الواحد تلو الآخر.
+        إعادة الإدراج بمفتاح جديد في كل حفظ كانت تُبطل أي مرجع سطر يحمله
+        العميل (ورقة المبيعات السريعة) فيصبح التعديل يصيب سطراً غير موجود.
+        الحل: نُعيد استخدام `line_id` القائم إن كان UUID صالحاً، وإلا نولّد
+        واحداً ونكتبه رجوعاً في الكيان فيراه العميل في الاستجابة نفسها.
+        """
         # حذف الأسطر القديمة
         self._session.execute(
             delete(InvoiceLineModel).where(InvoiceLineModel.invoice_id == invoice.id.value)
@@ -264,15 +277,29 @@ class PostgresInvoiceRepository(IInvoiceRepository):
         
         # إضافة الأسطر الجديدة
         for idx, line in enumerate(invoice.lines):
+            raw_line_id = getattr(line, 'line_id', None)
+            try:
+                line_uuid = UUID(str(raw_line_id))
+            except (ValueError, AttributeError, TypeError):
+                # سطر جديد (أو معرّف قديم قصير غير UUID): هوية جديدة ثابتة
+                line_uuid = uuid4()
+            # نكتب الهوية رجوعاً في الكيان كي تُعاد في استجابة الحفظ نفسها
+            line.line_id = str(line_uuid)
+
             line_model = InvoiceLineModel(
+                id=line_uuid,
                 invoice_id=invoice.id.value,
                 product_code=line.product_code,
                 product_name=line.product_name,
                 quantity=line.quantity,
                 unit_price=line.unit_price.amount,
                 total_amount=line.total.amount,
+                discount_percent=line.discount_percent,
+                discount_amount=line.effective_discount.amount,
+                net_amount=line.total.amount,
                 currency=line.unit_price.currency,
                 notes=line.notes,
+                reference=getattr(line, 'reference', None),
                 line_order=idx
             )
             self._session.add(line_model)
@@ -511,10 +538,11 @@ class PostgresInvoiceRepository(IInvoiceRepository):
     
     def list_by_status(self, status: InvoiceStatus, limit: int = 100, offset: int = 0) -> List[Invoice]:
         """قائمة فواتير حسب الحالة"""
+        status_val = status.value if hasattr(status, 'value') else str(status)
         models = self._session.execute(
             select(InvoiceModel)
             .options(selectinload(InvoiceModel.lines))
-            .where(InvoiceModel.status == status.value)
+            .where(InvoiceModel.status == status_val)
             .order_by(desc(InvoiceModel.invoice_date))
             .limit(limit)
             .offset(offset)
@@ -625,7 +653,8 @@ class PostgresInvoiceRepository(IInvoiceRepository):
         limit: int = 100,
         offset: int = 0,
         order_by: str = "date",
-        order_desc: bool = True
+        order_desc: bool = True,
+        customer_branch_id: Optional[str] = None,
     ) -> List[Invoice]:
         """
         قائمة فواتير مع فلاتر متعددة وترتيب
@@ -648,7 +677,10 @@ class PostgresInvoiceRepository(IInvoiceRepository):
         
         if site_id:
             query = query.where(InvoiceModel.site_id == site_id)
-        
+
+        if customer_branch_id:
+            query = query.where(InvoiceModel.customer_branch_id == customer_branch_id)
+
         if status:
             query = query.where(InvoiceModel.status == status.value)
         
@@ -701,7 +733,7 @@ class PostgresInvoiceRepository(IInvoiceRepository):
         """
         # البحث عن أعلى رقم موجود
         result = self._session.execute(
-            text("""
+            text(r"""
                 SELECT MAX(CAST(SUBSTRING(number FROM '\d+$') AS INTEGER))
                 FROM invoices 
                 WHERE number LIKE :prefix_pattern

@@ -89,13 +89,15 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "ya_seen_erp_flutter" "\0"
+            // الاسم التجاري في خصائص الملف. OriginalFilename يبقى مطابقاً
+            // لاسم الملف التنفيذي الفعلي كي لا ينكسر أي مرجع خارجي.
+            VALUE "CompanyName", "YAseen" "\0"
+            VALUE "FileDescription", "YAseen ERP" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "ya_seen_erp_flutter" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
+            VALUE "InternalName", "YAseen ERP" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 YAseen. All rights reserved." "\0"
             VALUE "OriginalFilename", "ya_seen_erp_flutter.exe" "\0"
-            VALUE "ProductName", "ya_seen_erp_flutter" "\0"
+            VALUE "ProductName", "YAseen ERP" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

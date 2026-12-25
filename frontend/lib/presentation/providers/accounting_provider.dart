@@ -90,7 +90,7 @@ class AccountingProvider extends ChangeNotifier {
         // response['id'] always yielded null, so creating and posting in one
         // step always failed with "could not obtain the entry id" -- while
         // creating alone appeared to work.
-        final payload = response is Map ? response : const {};
+        final payload = response;
         final data = payload['data'];
         final entryId = data is Map ? data['id']?.toString() : null;
         if (entryId == null || entryId.isEmpty) {
