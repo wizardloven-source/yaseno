@@ -110,3 +110,15 @@ attachments/
 logs/
 installed_version.json
 local_settings.json
+
+# ------------------------------------------------------------------
+# Investigation scratch -- never part of the shipped app.
+# Root-level "_*.py" diagnostic scripts, recovered/corrupted source
+# dumps, the tracked review diff, temp dumps and pasted text notes.
+# Slash-anchored so they stay at the repository root only.
+# ------------------------------------------------------------------
+/_*.py
+_recovered/
+.review-backup/
+*.tmp_*.txt
+مستند نصي جديد.txt
