@@ -46,6 +46,7 @@ from core.services.ai.base import (
     PromptRequest,
     ProviderInfo,
     ProviderKind,
+    preset_models,
 )
 
 #: منفذ الخدمة المحلية الافتراضي لـ OpenCode.
@@ -1110,6 +1111,12 @@ class OpenCodeProvider(AIProvider):
 
         التصنيف (مجاني/مدفوع) يُحسب من ``cost`` الحقيقي الذي يصرّح به المزوّد،
         لذا تُلتقط النماذج الجديدة تلقائياً دون أي تعديل في الكود.
+
+        إن لم يُعلن المزوّد أي نموذج (الخدمة متوقّفة والأداة غير مثبّتة، أو
+        لم يسجّل المستخدم أي مزوّد داخلها) نعرض **الكتالوج الاحتياطي**:
+        نماذج مفتوحة الأوزان تعمل محلياً (Ollama/LM Studio) بكلفة صفر. هذا
+        احتياطي صريح لا يجعل نموذجاً مدفوعاً مجانياً، ويتراجع تلقائياً حين
+        تُعلن الخدمة قائمتها الحقيقية.
         """
 
         if self._models_cache is not None:
@@ -1118,6 +1125,8 @@ class OpenCodeProvider(AIProvider):
         models = self._models_from_server()
         if models is None:
             models = self._models_from_cli()
+        if not models:
+            models = preset_models(self.provider_id, is_local=True)
         self._models_cache = models or []
         return self._models_cache
 

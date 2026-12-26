@@ -38,6 +38,9 @@ from core.services.ai.base import (
     PromptRequest,
     ProviderInfo,
     ProviderKind,
+    is_declared_free_model,
+    is_local_endpoint_url,
+    preset_models,
 )
 
 logger = logging.getLogger(__name__)
@@ -284,6 +287,9 @@ class OpenAICompatibleProvider(AIProvider):
         #: نقطة حقن للنقل — الاختبارات تمرّر دالة بدل الشبكة.
         self._http = http
         self._last_error: Dict[str, Any] = {}
+        #: سبب آخر قراءة فاشلة للنماذج حين حلّ الكتالوج الاحتياطي مكانها
+        #: (يفيد «اختبار الاتصال» كي لا يُعلن اتصالاً ناجحاً عن قائمة كتالوج).
+        self._preset_reason = ""
         self.info = ProviderInfo(
             provider_id=pid,
             display_name=str(entry.get("display_name") or pid),
@@ -366,12 +372,15 @@ class OpenAICompatibleProvider(AIProvider):
             report["error_reason"] = "no_endpoint"
             report["message_ar"] = "لم يُضبط عنوان الخدمة لهذا المزوّد."
             return report
-        from core.security import secret_store
+        # الخدمة المحلية (على هذا الجهاز) لا تُصدر مفاتيح: طلبها يمنع نجاح
+        # الاتصال بلا سبب. المزوّد البعيد وحده يُطلب منه المفتاح.
+        if not is_local_endpoint_url(self._base_url):
+            from core.security import secret_store
 
-        if not secret_store.get_secret(secret_name_for(self.provider_id)):
-            report["error_reason"] = "no_key"
-            report["message_ar"] = "لم يُضبط مفتاح الوصول لهذا المزوّد."
-            return report
+            if not secret_store.get_secret(secret_name_for(self.provider_id)):
+                report["error_reason"] = "missing_api_key"
+                report["message_ar"] = "لم يُضبط مفتاح الوصول لهذا المزوّد."
+                return report
         try:
             models = self.list_models()
         except AIConnectionError as exc:
@@ -384,6 +393,16 @@ class OpenAICompatibleProvider(AIProvider):
             report["message_ar"] = "تعذّر التحقّق من المزوّد."
             logger.warning("ai.health.failed provider=%s: %s", self.provider_id, exc)
             return report
+        if self._preset_reason:
+            # الكتالوج الاحتياطي حلّ مكان قراءة المزوّد: القائمة معلومة معروضة
+            # لا دليل على اتصال. نعلن سبب الفشل الحقيقي بدل «الاتصال ناجح».
+            report["error_reason"] = self._preset_reason
+            report["message_ar"] = (
+                "تعذّر قراءة نماذج المزوّد؛ تُعرض النماذج المجانية من الكتالوج "
+                "الاحتياطي فقط (اختبار الاتصال غير مؤكَّد)."
+            )
+            self._last_error = dict(report)
+            return report
         report["connected"] = True
         report["version"] = str(len(models))
         report["message_ar"] = (
@@ -395,6 +414,26 @@ class OpenAICompatibleProvider(AIProvider):
         return report
 
     # --------------------------------------------------------------- النماذج
+    def _preset_fallback(self, reason: str = "") -> Optional[List[ModelInfo]]:
+        """الكتالوج الاحتياطي — لمزوّد مفتوح النهاية فقط.
+
+        المزوّد المتوافق مع OpenAI قد يكون OpenRouter أو أي خدمة أخرى،
+        وعندها لا معنى لإرجاع أسماء نماذج لا يعرفها ذلك العنوان. لذلك
+        الاحتياطي محصور في ``custom_openai_compatible`` (المخصّص من المستخدم)
+        ولا يشمل مزوّدات بعنوان ثابت مثل Claude أو GPT.
+        """
+
+        if self.provider_id != "custom_openai_compatible":
+            return None
+        # عنوان محلي (Ollama/LM Studio) لا تُعرض له نماذج سحابية احتياطية:
+        # القائمة السحابية هنا ليست نماذجه، وعرضها يُوهم بأنه يعمل.
+        if is_local_endpoint_url(self._base_url):
+            return None
+        models = preset_models(self.provider_id, is_local=False)
+        if models:
+            self._preset_reason = reason
+        return models or None
+
     def list_models(self) -> List[ModelInfo]:
         """قراءة ``/models`` من المزوّد. عند الفشل: النموذج المضبوط فقط.
 
@@ -404,17 +443,27 @@ class OpenAICompatibleProvider(AIProvider):
         """
         if not self._enabled:
             return []
+        self._preset_reason = ""
         if not self._base_url:
+            fallback = self._preset_fallback("no_endpoint")
+            if fallback:
+                return fallback
             raise AIConnectionError("لم يُضبط عنوان الخدمة.", reason="no_endpoint")
-        from core.security import secret_store
+        key = ""
+        if not is_local_endpoint_url(self._base_url):
+            from core.security import secret_store
 
-        key = secret_store.get_secret(secret_name_for(self.provider_id))
-        if not key:
-            raise AIConnectionError("لم يُضبط مفتاح الوصول.", reason="no_key")
+            key = secret_store.get_secret(secret_name_for(self.provider_id))
+            if not key:
+                fallback = self._preset_fallback("missing_api_key")
+                if fallback:
+                    return fallback
+                raise AIConnectionError("لم يُضبط مفتاح الوصول.", reason="missing_api_key")
 
         url = self._base_url.rstrip("/") + "/models"
         request = urllib.request.Request(url, method="GET")
-        request.add_header("Authorization", f"Bearer {key}")
+        if key:
+            request.add_header("Authorization", f"Bearer {key}")
         failure_reason = "models_unavailable"
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:
@@ -436,6 +485,11 @@ class OpenAICompatibleProvider(AIProvider):
             # الخدمات لا تنشر ``/models`` أصلاً فنتجاوزها بالنموذج المضبوط.
             if self._model and exc.code not in (401, 403, 429):
                 return [self._model_info(self._model)]
+            # مفتاح مرفوض أو حدّ مسموح: فشل قاطع لا يُخفى بالكتالوج الاحتياطي.
+            if exc.code not in (401, 403, 429):
+                fallback = self._preset_fallback(failure_reason)
+                if fallback:
+                    return fallback
             raise AIConnectionError(
                 "تعذّر جلب قائمة النماذج من المزوّد.", reason=failure_reason
             ) from exc
@@ -444,16 +498,25 @@ class OpenAICompatibleProvider(AIProvider):
                 failure_reason = "timeout"
             else:
                 failure_reason = "unreachable"
+            fallback = self._preset_fallback(failure_reason)
+            if fallback:
+                return fallback
             raise AIConnectionError(
                 "تعذّر جلب قائمة النماذج من المزوّد.", reason=failure_reason
             ) from exc
         except (TimeoutError, _SocketTimeout) as exc:
+            fallback = self._preset_fallback("timeout")
+            if fallback:
+                return fallback
             raise AIConnectionError(
                 "تعذّر جلب قائمة النماذج من المزوّد.", reason="timeout"
             ) from exc
         except Exception:  # noqa: BLE001 — نتراجع إلى النموذج المضبوط
             if self._model:
                 return [self._model_info(self._model)]
+            fallback = self._preset_fallback(failure_reason or "unreachable")
+            if fallback:
+                return fallback
             raise AIConnectionError(
                 "تعذّر جلب قائمة النماذج من المزوّد.", reason=failure_reason
             )
@@ -462,6 +525,9 @@ class OpenAICompatibleProvider(AIProvider):
         if not isinstance(items, list):
             if self._model:
                 return [self._model_info(self._model)]
+            fallback = self._preset_fallback("bad_response")
+            if fallback:
+                return fallback
             return []
         out: List[ModelInfo] = []
         for item in items:
@@ -471,6 +537,10 @@ class OpenAICompatibleProvider(AIProvider):
             if not model_id:
                 continue
             out.append(self._model_info(model_id))
+        if not out:
+            fallback = self._preset_fallback("no_models")
+            if fallback:
+                return fallback
         return out
 
     def _model_info(self, model_id: str) -> ModelInfo:
@@ -484,7 +554,9 @@ class OpenAICompatibleProvider(AIProvider):
             display_name=model_id,
             provider_id=self.provider_id,
             # مزوّد بمفتاح = كلفة على المستخدم، لا ندّعي المجان؛ والمحلي مجاني.
-            is_free=is_local,
+            # الاستثناء الوحيد: معرّف يُعلن المزوّد نفسه أنه مجاني (تصنيف
+            # ``:free`` في الكتالوج الاحتياطي) — وإلا بقي مدفوعاً.
+            is_free=is_local or is_declared_free_model(self.provider_id, model_id),
             is_local=is_local,
             qualified_id=f"{self.provider_id}/{model_id}",
         )
@@ -519,11 +591,13 @@ class OpenAICompatibleProvider(AIProvider):
             )
         if not self._base_url:
             raise AIConnectionError("لم يُضبط عنوان الخدمة.", reason="no_endpoint")
-        from core.security import secret_store
+        key = ""
+        if not is_local_endpoint_url(self._base_url):
+            from core.security import secret_store
 
-        key = secret_store.get_secret(secret_name_for(self.provider_id))
-        if not key:
-            raise AIConnectionError("لم يُضبط مفتاح الوصول.", reason="no_key")
+            key = secret_store.get_secret(secret_name_for(self.provider_id))
+            if not key:
+                raise AIConnectionError("لم يُضبط مفتاح الوصول.", reason="missing_api_key")
 
         model_id = (request.model_id or self._model or "").strip()
         if not model_id:
@@ -537,7 +611,7 @@ class OpenAICompatibleProvider(AIProvider):
         data = post(
             url,
             payload,
-            headers={"Authorization": f"Bearer {key}"},
+            headers={"Authorization": f"Bearer {key}"} if key else {},
             timeout=self._timeout,
         )
         if not isinstance(data, dict):
@@ -617,11 +691,13 @@ class ClaudeProvider(OpenAICompatibleProvider):
             raise AIConnectionError("هذا المزوّد معطّل من الإعدادات.", reason="disabled")
         if not self._base_url:
             raise AIConnectionError("لم يُضبط عنوان الخدمة.", reason="no_endpoint")
-        from core.security import secret_store
+        key = ""
+        if not is_local_endpoint_url(self._base_url):
+            from core.security import secret_store
 
-        key = secret_store.get_secret(secret_name_for(self.provider_id))
-        if not key:
-            raise AIConnectionError("لم يُضبط مفتاح الوصول.", reason="no_key")
+            key = secret_store.get_secret(secret_name_for(self.provider_id))
+            if not key:
+                raise AIConnectionError("لم يُضبط مفتاح الوصول.", reason="missing_api_key")
         model_id = (request.model_id or self._model or "").strip()
         if not model_id:
             raise AIModelError("لم يُحدَّد اسم النموذج.", reason="no_model")
@@ -629,10 +705,13 @@ class ClaudeProvider(OpenAICompatibleProvider):
         url = self._base_url.rstrip("/") + "/v1/messages"
         payload = self._claude_payload(request, model_id)
         post = self._http or _post_json
+        headers = {"anthropic-version": "2023-06-01"}
+        if key:
+            headers["x-api-key"] = key
         data = post(
             url,
             payload,
-            headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+            headers=headers,
             timeout=self._timeout,
         )
         if not isinstance(data, dict):
@@ -666,11 +745,13 @@ class GeminiProvider(OpenAICompatibleProvider):
             raise AIConnectionError("هذا المزوّد معطّل من الإعدادات.", reason="disabled")
         if not self._base_url:
             raise AIConnectionError("لم يُضبط عنوان الخدمة.", reason="no_endpoint")
-        from core.security import secret_store
+        key = ""
+        if not is_local_endpoint_url(self._base_url):
+            from core.security import secret_store
 
-        key = secret_store.get_secret(secret_name_for(self.provider_id))
-        if not key:
-            raise AIConnectionError("لم يُضبط مفتاح الوصول.", reason="no_key")
+            key = secret_store.get_secret(secret_name_for(self.provider_id))
+            if not key:
+                raise AIConnectionError("لم يُضبط مفتاح الوصول.", reason="missing_api_key")
         model_id = (request.model_id or self._model or "").strip()
         if not model_id:
             raise AIModelError("لم يُحدَّد اسم النموذج.", reason="no_model")
@@ -698,7 +779,12 @@ class GeminiProvider(OpenAICompatibleProvider):
             payload["generationConfig"]["responseMimeType"] = "application/json"
 
         post = self._http or _post_json
-        data = post(url, payload, headers={"x-goog-api-key": key}, timeout=self._timeout)
+        data = post(
+            url,
+            payload,
+            headers={"x-goog-api-key": key} if key else {},
+            timeout=self._timeout,
+        )
         if not isinstance(data, dict):
             raise AIConnectionError("استجابة المزوّد غير مفهومة.", reason="bad_response")
         candidates = data.get("candidates")

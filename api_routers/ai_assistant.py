@@ -335,6 +335,7 @@ def require_ai_visible(
 _TEST_FAILURE_KINDS: Dict[str, str] = {
     "unauthorized": "auth_error",
     "no_key": "auth_error",
+    "missing_api_key": "auth_error",
     "auth_error": "auth_error",
     "forbidden": "auth_error",
     "unreachable": "unreachable",
@@ -565,6 +566,38 @@ def _provider():
         return reg.get(provider_id) or reg.get(reg.default_id or "")
     except Exception:  # noqa: BLE001
         logger.warning("ai.provider.resolve_failed", exc_info=True)
+        return None
+
+
+def _provider_for(provider_id: str, settings: Dict[str, Any]):
+    """مزوّد بعينه: النشط كما هو، وغيره بسجلّ مؤقّت من الفهرس.
+
+    غرضها **الاستعراض** لا التبديل: ترشيح قائمة النماذج لمزوّد غير نشط
+    لا يغيّر السياسة المحفوظة ولا يكتب شيئاً في قاعدة البيانات. مزوّد غير
+    معروف يعيد ``None`` كي تعرض الواجهة «لا مزوّد» بدل قائمة مضلّلة.
+    """
+
+    pid = str(provider_id or "").strip()
+    active_id = str(settings.get("ai_provider_id") or "opencode").strip() or "opencode"
+    if not pid or pid == active_id:
+        return _provider()
+    try:
+        configs = {
+            pid: {
+                # بلا عنوان/نموذج محفوظين: تُقرأ افتراضيات الفهرس، والمزوّد
+                # المفتوح النهاية يعود إلى كتالوجه الاحتياطي بلا شبكة.
+                "base_url": "",
+                "model": "",
+                "timeout": _safe_float(settings.get("ai_provider_timeout"), 60.0),
+                "enabled": True,
+                "fallback_provider_id": str(
+                    settings.get("ai_fallback_provider_id") or ""
+                ).strip(),
+            }
+        }
+        return _registry(configs).get(pid)
+    except Exception:  # noqa: BLE001
+        logger.warning("ai.provider.resolve_failed provider=%s", pid, exc_info=True)
         return None
 
 
@@ -992,17 +1025,27 @@ def ai_disconnect(current_user: dict = Depends(require_ai_visible)):
 def ai_models(
     free_only: bool = False,
     include_paid: bool = True,
+    provider_id: str = "",
     current_user: dict = Depends(require_ai_visible),
 ):
-    """قائمة النماذج مع تصنيف مجاني/مدفوع — تتوسّع تلقائياً عند إضافة نماذج."""
+    """قائمة النماذج مع تصنيف مجاني/مدفوع — تتوسّع تلقائياً عند إضافة نماذج.
+
+    ``provider_id`` ترشيح **للاستعراض**: يمرّر نفس جسم الإعدادات إلى سجلّ
+    مؤقّت بدل قراءة المزوّد النشط فقط، فلا يمسّ السياسة المحفوظة.
+    """
 
     try:
         settings = _read_ai_settings()
-        provider = _provider()
+        requested_id = str(provider_id or "").strip()
+        provider = _provider_for(requested_id, settings)
         if provider is None:
             return ApiResponse(
                 success=True,
-                message="لا يوجد مزوّد مسجّل.",
+                message=(
+                    "مزوّد غير مسجّل."
+                    if requested_id
+                    else "لا يوجد مزوّد مسجّل."
+                ),
                 data={"items": [], "total": 0, "free_count": 0, "paid_count": 0},
             )
 
@@ -1040,6 +1083,9 @@ def ai_models(
                 "default_model": default_model,
                 "free_models_only": policy_free_only,
                 "paid_models_enabled": paid_allowed,
+                "provider_id": str(
+                    getattr(provider, "provider_id", "") or requested_id or ""
+                ),
             },
         )
     except Exception as exc:  # noqa: BLE001
@@ -1546,6 +1592,42 @@ def ai_list_presets(current_user: dict = Depends(require_ai_visible)):
             success=False,
             message="تعذّر جلب قوالب النشاط.",
             data={"presets": [], "count": 0, "draft_only": True, "requires_save": True},
+            errors=[str(exc)],
+        )
+
+
+@router.get("/api/ai/endpoint-presets", response_model=ApiResponse)
+def ai_endpoint_presets(current_user: dict = Depends(require_ai_visible)):
+    """
+    عناوين خدمات جاهزة يملأ المستخدم منها ``ai_base_url`` بضغطة واحدة.
+
+    بيانات صرفة من ``core.services.ai.base`` — لا شبكة ولا قاعدة بيانات.
+    القالب **معلومة معروضة** لا اتصال مؤكَّد: لا يُعلن أي قالب «متصل»،
+    والحكم للاختبار الحقيقي ``POST /api/ai/test``. ولا يحمل أي قالب مفتاحاً
+    ولا رمزاً — المفتاح يبقى في مخزن الأسرار وحده.
+    """
+
+    try:
+        from core.services.ai.base import free_endpoint_presets
+
+        presets = free_endpoint_presets()
+        return ApiResponse(
+            success=True,
+            message=f"تم جلب {len(presets)} عنوان خدمة جاهز",
+            data={
+                "presets": presets,
+                "count": len(presets),
+                # صريح للواجهة: القالب عنوان يُملأ، والاتصال يُختبر منفصلاً.
+                "requires_test": True,
+                "contains_secrets": False,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("ai.endpoint_presets.list_failed")
+        return ApiResponse(
+            success=False,
+            message="تعذّر جلب عناوين الخدمات.",
+            data={"presets": [], "count": 0, "requires_test": True, "contains_secrets": False},
             errors=[str(exc)],
         )
 
