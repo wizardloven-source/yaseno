@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 import logging
 
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from core.infrastructure.db.models.payment_model import PaymentModel
 from core.infrastructure.db.models.invoice_model import InvoiceModel
@@ -299,6 +299,24 @@ class PaymentAllocationService:
         self._payment_repo = payment_repo
         self._invoice_repo = invoice_repo
 
+    def _allocated_total(self, payment_id) -> Decimal:
+        """مجموع المبالغ المخصَّصة فعلياً لدفعة (التوزيعات النشطة فقط).
+
+        `allocated_amount` غير موجود كعمود في `payments`؛ مصدر الحقيقة هو
+        جدول `payment_allocations` بحالة `active`، فأي حارس يعتمد على عمود
+        غير موجود إمّا يسقط بـ AttributeError أو يسمح بتخصيص زائد.
+        """
+        try:
+            total = self._session.execute(
+                select(func.coalesce(func.sum(PaymentAllocationModel.amount), 0))
+                .where(PaymentAllocationModel.payment_id == payment_id)
+                .where(PaymentAllocationModel.status == "active")
+            ).scalar_one_or_none()
+        except Exception as e:  # pragma: no cover - تعذّر القراءة
+            logger.warning(f"Allocated total lookup failed for payment {payment_id}: {e}")
+            return Decimal('0')
+        return Decimal(str(total or 0))
+
     def allocate_payment(
         self,
         payment_id: str,
@@ -367,10 +385,23 @@ class PaymentAllocationService:
                     "message": f"Amount {amount} exceeds remaining invoice amount {remaining}"
                 }
             
+            # الحارس الصحيح: لا يُخصص من الدفعة أكثر من رصيدها غير المخصَّص.
+            # المقارنة بـ payment.amount وحدها كانت تسمح بتخصيص إجمالي
+            # يتجاوز قيمة الدفعة عبر عدة تخصيصات متتالية (تخصيص زائد).
+            # `allocated_amount` ليس عموداً مخزَّناً، فيُحسب من التوزيعات النشطة.
+            already_allocated = self._allocated_total(payment.id)
+            unallocated = payment.amount - already_allocated
             if amount > payment.amount:
                 return {
                     "success": False,
                     "message": f"Amount {amount} exceeds payment amount {payment.amount}"
+                }
+            if amount > unallocated:
+                return {
+                    "success": False,
+                    "message": (
+                        f"Amount {amount} exceeds unallocated payment amount {unallocated}"
+                    )
                 }
             
             # 6. تحديث رصيد الفاتورة
@@ -383,9 +414,10 @@ class PaymentAllocationService:
                 invoice.payment_status = "partial"
             
             # 8. تحديث الدفعة
-            payment.allocated_amount = (payment.allocated_amount or Decimal('0')) + amount
-            
-            if payment.allocated_amount >= payment.amount:
+            #    المجموع المخصَّص = التوزيعات النشطة محسوبةً من الجدول (لا عمود
+            #    `allocated_amount` في النموذج)، فيبقى الحساب مطابقاً للواقع.
+            allocated_after = already_allocated + amount
+            if allocated_after >= payment.amount:
                 payment.status = "completed"
             
             # 9. إنشاء سجل التوزيع
@@ -498,23 +530,24 @@ class PaymentAllocationService:
                 invoice.payment_status = "paid"
             
             # 6. تحديث الدفعة
-            payment.allocated_amount = (payment.allocated_amount or Decimal('0')) - allocation.amount
-            
-            if payment.allocated_amount <= 0:
-                payment.status = "draft"
-            elif payment.allocated_amount < payment.amount:
-                payment.status = "pending"
-            else:
-                payment.status = "completed"
-            
-            # 7. تحديث سجل التوزيع
+            #    يُعلَّم التوزيع «reversed» أولاً ثم يُحسب المجموع النشط المتبقي،
+            #    إذ لا يوجد عمود `allocated_amount` في جدول الدفعات.
             allocation.status = "reversed"
             allocation.reversed_by = reversed_by
             allocation.reversed_at = datetime.now(timezone.utc)
             allocation.reversal_reason = reason
-            
             self._session.flush()
+
+            remaining_allocated = self._allocated_total(payment.id)
+
+            if remaining_allocated <= 0:
+                payment.status = "draft"
+            elif remaining_allocated < payment.amount:
+                payment.status = "pending"
+            else:
+                payment.status = "completed"
             
+            # 7. تحديث سجل التوزيع (تم تعليمه «reversed» قبل إعادة حساب الدفعة)
             logger.info(f"✅ Allocation {allocation_id} reversed successfully")
             
             return {

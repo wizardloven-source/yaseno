@@ -19,6 +19,7 @@ from api_routers.shared.auth_deps import require_permission
 
 from core.application.security.authorization import PermissionDeniedError
 from core.domain.invoicing.exceptions import InvoiceNotFoundError, InvoiceLineNotFoundError
+from core.domain.accounting.exceptions import ClosedPeriodError
 
 router = APIRouter(prefix="", tags=["invoices"])
 
@@ -444,6 +445,10 @@ async def update_invoice_line(invoice_id: str, line_id: str, request: InvoiceLin
         # فاتورة أو سطر غير موجود ⇒ 404 صريحة. الردّ بـ200 مع success=False
         # يُوهم العميل بأن الطلب «وصل» فيعرض «تم» بدل رسالة الخطأ.
         raise HTTPException(status_code=404, detail=str(e))
+    except ClosedPeriodError as e:
+        # الفترة المحاسبية مقفلة ⇒ 409 (تعارض حالة) لا 200 مع success=False،
+        # ولا 400 (البيانات ليست رديئة). استثناء محاسبي مخصّص لا ValueError.
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:

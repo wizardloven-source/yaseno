@@ -71,24 +71,47 @@ async def create_fund(request: CreateFundRequest, current_user: dict = Depends(g
     if not (_ctx and _ctx.has_permission("funds.create_fund")):
         raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
     try:
-        from core.domain.funds.entities import Fund
-        from core.domain.funds.value_objects import FundType
-        from core.domain.shared.value_objects import Money
+        # P1-4: كان المسار ينشئ الصندوق مباشرةً بـ Fund.create فيُسجّل الرصيد
+        # الافتتاحي حركةً على الصندوق **بلا قيد محاسبي مقابِل** ⇒ صندوق برصيد
+        # لا يقابله مدين في دفتر الأستاذ. الآن يمرّ كل شيء عبر الأمر
+        # CreateFundCommand ومعالجه الذي يُرحّل قيد opening balance ذرّياً.
+        from core.application.funds.commands import CreateFundCommand
+        from core.domain.funds.exceptions import (
+            DuplicateFundCodeError,
+            FundError,
+            InvalidFundTypeError,
+            InvalidAmountError,
+            CurrencyMismatchError,
+        )
+        from core.domain.accounting.exceptions import InvalidAccountError
 
-        fund = Fund.create(
+        command_bus = bootstrap.container.resolve("command_bus")
+        command = CreateFundCommand(
             code=request.code,
             name=request.name,
             account_code=request.account_code,
-            fund_type=FundType(request.fund_type),
+            fund_type=request.fund_type,
             currency=request.currency,
+            opening_balance=request.opening_balance,
             created_by=current_user["username"],
-            opening_balance=Money(request.opening_balance, request.currency) if request.opening_balance else None,
         )
-        with bootstrap.uow() as uow:
-            uow.funds.save(fund)
-            uow.commit()
+        fund = command_bus.dispatch(command)
         return ApiResponse(success=True, message="تم إنشاء الصندوق بنجاح",
-                           data={'id': str(fund.id.value), 'code': str(fund.code), 'name': fund.name})
+                           data={'id': str(getattr(fund, 'id', None)),
+                                 'code': str(getattr(fund, 'code', None)),
+                                 'name': getattr(fund, 'name', None)})
+    except HTTPException:
+        raise
+    except DuplicateFundCodeError as e:
+        logger.warning(f"Duplicate fund code rejected: {e}")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except (InvalidAccountError, InvalidFundTypeError, InvalidAmountError,
+            CurrencyMismatchError) as e:
+        logger.warning(f"Invalid fund creation request: {e}")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+    except FundError as e:
+        logger.warning(f"Fund creation rejected: {e}")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:
         logger.error(f"Error creating fund: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])

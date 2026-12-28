@@ -27,6 +27,7 @@ from core.domain.invoicing.exceptions import (
 )
 from core.domain.shared.value_objects import Money, AccountCode
 from core.domain.accounting.interfaces import IUnitOfWork
+from core.domain.accounting.exceptions import ClosedPeriodError
 
 # ✅ أثر المخزون: تعديل كمية سطر مرحَّل يجب أن يُحرّك الرصيد الفعلي،
 # لا أن يكتفي بقيد التسوية المحاسبي (قانون «أثر محاسبي ومخزوني منظّم»).
@@ -491,8 +492,13 @@ class UpdateInvoiceLineHandler(BaseHandler[UpdateInvoiceLineCommand, InvoiceDTO]
         except Exception as exc:  # لا نُسقط العملية بسبب تعذّر قراءة الفترة
             logger.warning(f"Period lookup failed for {entry_date}: {exc}")
             return
-        if period is not None and getattr(period, 'is_closed', False):
-            raise ValueError(f"لا يمكن التعديل: الفترة المحاسبية «{period.name}» مقفلة")
+        if period is not None and getattr(period, 'is_closed', False) is True:
+            # استثناء محاسبي مخصّص (يُترجم إلى 409/400 في طبقة الـAPI) بدل
+            # ValueError العام، توحيداً مع PostJournalEntryHandler.
+            raise ClosedPeriodError(
+                getattr(period, 'name', '') or 'الفترة المحاسبية',
+                entry_date.isoformat() if hasattr(entry_date, 'isoformat') else str(entry_date),
+            )
 
     def _normalize_discount(self, command: UpdateInvoiceLineCommand, invoice):
         """

@@ -25,7 +25,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
   final _codeController = TextEditingController();
   final _nameController = TextEditingController();
   final _notesController = TextEditingController();
-  final _openingBalanceController = TextEditingController();
   String _accountType = 'asset';
   String? _parentCode;
   String _currency = 'USD';
@@ -95,8 +94,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
     try {
-      final openingBalance =
-          double.tryParse(_openingBalanceController.text.trim());
       final payload = {
         'code': _codeController.text.trim(),
         'name': _nameController.text.trim(),
@@ -104,8 +101,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
         'parent_code': _parentCode,
         'currency': _currency,
         'description': _notesController.text.trim().isNotEmpty ? _notesController.text.trim() : null,
-        if (!widget.isEditMode && openingBalance != null)
-          'opening_balance': openingBalance,
       };
       if (widget.isEditMode) {
         await _api.put('accounts/${widget.accountCode}', data: payload);
@@ -130,7 +125,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     _codeController.dispose();
     _nameController.dispose();
     _notesController.dispose();
-    _openingBalanceController.dispose();
     super.dispose();
   }
 
@@ -233,20 +227,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                                   ))
                               .toList(),
                       onChanged: (v) => setState(() => _currency = v!),
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _openingBalanceController,
-                      decoration: const InputDecoration(
-                        labelText: 'الرصيد الافتتاحي',
-                        hintText: '0.00',
-                        border: OutlineInputBorder(),
-                        prefixIcon: Icon(Icons.trending_up),
-                        helperText: 'سيُستخدم في أرصدة الافتتاح (للحسابات الجديدة)',
-                      ),
-                      enabled: !widget.isEditMode,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(

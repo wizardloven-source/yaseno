@@ -120,6 +120,11 @@ class CreateAccountRequest(BaseModel):
     description: Optional[str] = None
     currency: str = Field("USD", min_length=3, max_length=3)
     is_active: bool = True
+    # P1-5: الرصيد الافتتاحي للحساب يُسجَّل حصراً عبر شاشة الأرصدة
+    # الافتتاحية (POST /api/opening-balances) لأنه يُنشئ قيداً محاسبياً
+    # متوازناً. الحقل هنا للتعرّف على الطلبات القديمة ورفضها صراحةً (422)
+    # بدل إسقاط القيمة بصمت.
+    opening_balance: Optional[Decimal] = None
 
 
 class CreateCustomerRequest(BaseModel):
@@ -376,7 +381,8 @@ class CreateFundRequest(BaseModel):
     account_code: str = Field(..., min_length=1, max_length=20)
     fund_type: str = "main"
     currency: str = Field("USD", min_length=3, max_length=3)
-    opening_balance: Decimal = Field(Decimal("0"))
+    # P1-4: الرصيد الافتتاحي لا يكون سالباً — يُرفع 422 عند المخالفة
+    opening_balance: Decimal = Field(Decimal("0"), ge=0)
 
 
 class FundTransactionRequest(BaseModel):
@@ -713,8 +719,25 @@ class CreatePeriodRequest(BaseModel):
 
 
 class CloseYearRequest(BaseModel):
-    closing_account_code: str
+    # P1-6: كان الطرف (router) يقرأ retained_earnings_code بينما النموذج
+    # يعرّف closing_account_code ⇒ AttributeError مؤكَّد على كل طلب إقفال
+    # سنة (500). الحقل الرسمي هو closing_account_code، مع قبول الاسم القديم
+    # retained_earnings_code (الشاشة الحالية ترسله) لتفادي كسر العميل.
+    closing_account_code: Optional[str] = None
+    retained_earnings_code: Optional[str] = None
     notes: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _resolve_closing_account_code(self) -> "CloseYearRequest":
+        code = (self.closing_account_code or self.retained_earnings_code or "").strip()
+        if not code:
+            raise ValueError(
+                "حساب الإقفال مطلوب (closing_account_code أو retained_earnings_code)"
+            )
+        # نوحّد الحقلين كي يقرأ المسار اسماً واحداً مهما كان الاسم المُرسل.
+        self.closing_account_code = code
+        self.retained_earnings_code = code
+        return self
 
 
 class AllocatePaymentRequest(BaseModel):

@@ -1577,6 +1577,15 @@ class Bootstrap:
                     from core.infrastructure.db.migrations.m503_settings_table import (
                         ensure_settings_schema,
                     )
+                    from core.infrastructure.db.migrations.m504_opening_balance_unique import (
+                        ensure_opening_balance_unique_schema,
+                    )
+                    from core.infrastructure.db.migrations.m505_fund_opening_unique import (
+                        ensure_fund_opening_unique_schema,
+                    )
+                    from core.infrastructure.db.migrations.m506_opening_stock_unique import (
+                        ensure_opening_stock_unique_schema,
+                    )
                     from sqlalchemy import text
 
                     with self._session_factory.create_session() as uow_session:
@@ -1633,6 +1642,21 @@ class Bootstrap:
                         # بلا هذا السطر يبقى /api/setup/status يفشل بـ
                         # UndefinedTable إلى الأبد، فلا يُبلَغ db_ready أبداً.
                         ensure_settings_schema(uow_session)
+                        uow_session.commit()
+
+                        # M5.04 فهرس فريد جزئي لقيد الأرصدة الافتتاحية (P0-3):
+                        # يمنع رصيداً افتتاحياً مضاعفاً من طلبين متزامنين.
+                        ensure_opening_balance_unique_schema(uow_session)
+                        uow_session.commit()
+
+                        # M5.05 فهرس فريد جزئي لقيد افتتاح الصندوق (P1-4):
+                        # قيد واحد لكل صندوق ولو تسرّب طلبان متزامنان.
+                        ensure_fund_opening_unique_schema(uow_session)
+                        uow_session.commit()
+
+                        # M5.06 فهرس فريد جزئي لرصيد افتتاح المخزون (P1-7):
+                        # رصيد واحد لكل صنف ومخزن ولو تسرّب طلبان متزامنان.
+                        ensure_opening_stock_unique_schema(uow_session)
                         uow_session.commit()
                     print(
                         "\n[MT] M3.5/3.7/3.8/3.10 + M5.00/5.01/5.02/5.03 raw schema "

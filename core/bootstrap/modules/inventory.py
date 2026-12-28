@@ -101,6 +101,12 @@ class InventoryModule(Module):
             "core.application.handlers.inventory.stock_movement_handlers.CreateAdjustmentMovementHandler",
             dependencies=["uow", "stock_service"]
         )
+        # P1-7: الرصيد الافتتاحي للمخزون — حركة واردة + قيد محاسبي في معاملة واحدة
+        container.register_transient(
+            "record_opening_stock_handler",
+            "core.application.handlers.inventory.opening_stock_handler.RecordOpeningStockHandler",
+            dependencies=["uow", "stock_service", "posting_engine"]
+        )
         
         # ========== ✅ Integration Handlers (جديد) ==========
         container.register_transient(
@@ -206,6 +212,13 @@ class InventoryModule(Module):
             except Exception as e:
                 logger.error(f"❌ Failed to register CreateAdjustmentMovementCommand: {e}")
             
+            # P1-7: الرصيد الافتتاحي للمخزون
+            try:
+                command_bus.register("RecordOpeningStockCommand", "record_opening_stock_handler")
+                logger.info("✅ Registered RecordOpeningStockCommand")
+            except Exception as e:
+                logger.error(f"❌ Failed to register RecordOpeningStockCommand: {e}")
+
             # =================================================================
             # ✅ Integration Command Handlers (جديد)
             # =================================================================

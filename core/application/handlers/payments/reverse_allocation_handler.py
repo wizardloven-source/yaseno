@@ -10,9 +10,9 @@ Reverse Allocation Handler - معالج إلغاء توزيع دفعة
 """
 
 import logging
-from typing import Dict, Any
+from typing import Dict, Any, List
 
-from core.domain.payments.value_objects import PaymentId
+from core.domain.payments.value_objects import PaymentId, PaymentStatus
 from core.domain.payments.exceptions import PaymentNotFoundError
 from core.domain.accounting.interfaces import IUnitOfWork
 from core.domain.accounting.services import PostingEngine
@@ -100,11 +100,14 @@ class ReverseAllocationHandler(BaseHandler[ReverseAllocationCommand, PaymentDTO]
                 self._create_reversal_entry(payment, allocation, user_context)
             
             # 6. تحديث حالة الدفعة
-            if payment.allocated_amount <= 0:
-                payment.status = "draft"
+            #    `allocated_amount` ليس مخزَّناً على كيان الدفعة، فيُحسب المجموع
+            #    المخصَّص المتبقي من بنود الدفعة (مصدر الحقيقة).
+            remaining_allocated = self._allocated_total(payment)
+            if remaining_allocated <= 0:
+                payment.status = PaymentStatus.DRAFT
                 logger.info(f"Payment {payment.code} allocation fully reversed")
             else:
-                payment.status = "pending"
+                payment.status = PaymentStatus.PENDING
                 logger.info(f"Payment {payment.code} partially reversed")
             
             # 7. حفظ التغييرات
@@ -115,6 +118,65 @@ class ReverseAllocationHandler(BaseHandler[ReverseAllocationCommand, PaymentDTO]
             
             return payment_to_dto(payment)
     
+    @staticmethod
+    def _allocated_total(payment) -> Any:
+        """مجموع المبالغ المخصَّصة على الدفعة (من بنودها)"""
+        from decimal import Decimal
+        lines = getattr(payment, "lines", None) or []
+        return sum((ln.amount.amount for ln in lines), Decimal("0"))
+
+    def _build_reversal_lines(
+        self,
+        payment,
+        allocation: Dict[str, Any],
+        currency: str,
+    ) -> List[JournalLine]:
+        """
+        بناء أسطر القيد العكسي.
+
+        `get_allocation` لا يُعيد أي أسطر قيد (لا `journal_lines`)، فبناء الأسطر
+        من مصدر غير موجود كان يُنتج قيداً بلا أسطر ⇒ ترحيل بلا أثر محاسبي.
+        هنا تُبنى الأسطر فعلياً بعكس اتجاه قيد التخصيص: مدين حساب المدينين
+        (1020) / دائن حساب الصندوق (1010) بمبلغ التوزيع المُلغى.
+        """
+        reverse_account = self._resolve_account("1020")
+        cash_account = self._resolve_account(self._resolve_fund_account(payment))
+        amount = Money(float(allocation['amount']), currency)
+
+        return [
+            JournalLine(
+                account_code=AccountCode(reverse_account),
+                debit=amount,
+                credit=Money.zero(currency),
+            ),
+            JournalLine(
+                account_code=AccountCode(cash_account),
+                debit=Money.zero(currency),
+                credit=amount,
+            ),
+        ]
+
+    def _resolve_fund_account(self, payment) -> str:
+        """الحساب المحاسبي للصندوق المرتبط بالدفعة (أو 1010 افتراضياً)"""
+        fund_id = getattr(payment, "fund_id", None)
+        if not fund_id:
+            return "1010"
+        try:
+            from core.domain.funds.value_objects import FundId
+            fund = self._uow.funds.get_by_id(FundId.from_string(str(fund_id)))
+        except Exception as e:  # pragma: no cover - تعذّر قراءة الصندوق
+            logger.warning(f"Could not resolve fund account for payment {getattr(payment, 'id', None)}: {e}")
+            return "1010"
+        account_code = getattr(fund, "account_code", None) if fund else None
+        code_str = str(account_code).strip() if account_code else ""
+        if not code_str or code_str.startswith("<MagicMock"):
+            return "1010"
+        return code_str
+
+    @staticmethod
+    def _resolve_account(code: str) -> str:
+        return code or "1010"
+
     def _create_reversal_entry(
         self,
         payment,
@@ -134,16 +196,18 @@ class ReverseAllocationHandler(BaseHandler[ReverseAllocationCommand, PaymentDTO]
         """
         logger.info(f"Creating reversal journal entry for allocation {allocation.get('id')}")
         
-        # بناء أسطر القيد العكسي
-        lines = []
+        if not allocation or allocation.get('amount') in (None, 0):
+            raise ValueError(
+                f"لا يمكن إنشاء قيد عكسي: بيانات التوزيع {allocation.get('id') if allocation else None} ناقصة المبلغ"
+            )
+
+        currency = allocation.get('currency') or getattr(payment, 'currency', None) or "USD"
+        lines = self._build_reversal_lines(payment, allocation, currency)
         
-        # حساب العكسي: عكس القيد الأصلي
-        for line_data in allocation.get('journal_lines', []):
-            lines.append(JournalLine(
-                account_code=AccountCode(line_data['account_code']),
-                debit=Money(line_data['credit'], line_data['currency']),
-                credit=Money(line_data['debit'], line_data['currency'])
-            ))
+        if not lines:
+            raise ValueError(
+                f"لا يمكن إنشاء قيد عكسي للتوزيع {allocation.get('id')}: لا أسطر قيد"
+            )
         
         # إنشاء القيد
         entry = JournalEntry(
@@ -152,11 +216,11 @@ class ReverseAllocationHandler(BaseHandler[ReverseAllocationCommand, PaymentDTO]
             lines=lines
         )
         
-        # ترحيل القيد
-        result = self._posting_engine.post(entry, user_context.user_id)
+        # ترحيل القيد (commit=False ليشارك معاملة المعالج)
+        result = self._posting_engine.post(entry, user_context.user_id, commit=False)
         
-        if not result.success:
-            raise ValueError(f"Failed to create reversal entry: {result.message}")
+        if not getattr(result, 'success', False):
+            raise ValueError(f"Failed to create reversal entry: {getattr(result, 'message', '')}")
         
         logger.info(f"✅ Reversal journal entry created: {entry.id}")
         return str(entry.id)

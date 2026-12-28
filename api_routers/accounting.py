@@ -171,30 +171,18 @@ async def post_journal_entry(entry_id: str, force: bool = Query(False), current_
         from sqlalchemy import text
         from core.application.accounting.commands import PostJournalEntryCommand
         
+        # ملاحظة (إصلاح TOCTOU): فحص قفل الفترة المالية نُقل إلى
+        # PostJournalEntryHandler._assert_period_open داخل معاملة الترحيل نفسها.
+        # كان هنا داخل نطاق uow يُغلق قبل command_bus.dispatch، فينفّذ المعالج
+        # في نطاق/جلسة جديدة — أي إمكانية إقفال الفترة بين الفحص والترحيل.
+        # نُبقي هنا فحص وجود القيد فقط لتغذية الرسالة الودّية المبكرة.
         with bootstrap.uow() as uow:
-            row = uow.session.execute(
-                text("SELECT entry_date FROM journal_entries WHERE id::text = :eid"),
+            exists = uow.session.execute(
+                text("SELECT 1 FROM journal_entries WHERE id::text = :eid"),
                 {"eid": entry_id}
-            ).mappings().first()
-            if row is None:
-                return ApiResponse(success=False, message="القيد غير موجود", errors=["entry not found"])
-            entry_date = row["entry_date"]
-            if entry_date is not None:
-                entry_date = entry_date.date() if hasattr(entry_date, "date") else entry_date
-            else:
-                entry_date = date.today()
-            closed = uow.session.execute(
-                text("SELECT is_closed FROM fiscal_periods "
-                     "WHERE start_date <= :d AND end_date >= :d AND is_closed = TRUE LIMIT 1"),
-                {"d": entry_date}
             ).scalar()
-            if closed:
-                is_admin = bool(
-                    current_user.get("is_super_admin")
-                    or any(r in current_user.get("roles", []) for r in ("admin", "super_admin"))
-                )
-                if not force or not is_admin:
-                    return ApiResponse(success=False, message="لا يمكن الترحيل في فترة مالية مقفلة")
+            if not exists:
+                return ApiResponse(success=False, message="القيد غير موجود", errors=["entry not found"])
         
         command = PostJournalEntryCommand(
             entry_id=entry_id,
@@ -279,6 +267,19 @@ async def create_account(request: CreateAccountRequest, current_user: dict = Dep
     try:
         from core.application.accounts.commands import CreateAccountCommand
         
+        # P1-5: الرصيد الافتتاحي لا يُسجَّل عند إنشاء الحساب (لا قيد محاسبي
+        # يمكن بناؤه هنا لأن الطرف المقابل غير معروف) ⇒ رفض صريح بدل الإسقاط
+        # الصامت، وإحالة إلى المسار المخصّص الذي يُنشئ قيداً متوازناً.
+        if request.opening_balance is not None and request.opening_balance != 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "لا يمكن تحديد رصيد افتتاحي عند إنشاء الحساب — "
+                    "استخدم شاشة الأرصدة الافتتاحية (POST /api/opening-balances) "
+                    "ليُسجَّل بقيد محاسبي متوازن"
+                ),
+            )
+
         command = CreateAccountCommand(
             code=request.code,
             name=request.name,

@@ -13,7 +13,7 @@ import logging
 from decimal import Decimal
 from typing import Dict, Any
 
-from core.domain.payments.value_objects import PaymentId
+from core.domain.payments.value_objects import PaymentId, PaymentStatus
 from core.domain.payments.exceptions import (
     PaymentNotFoundError,
     PaymentAlreadyCompletedError,
@@ -87,10 +87,17 @@ class AllocatePaymentHandler(BaseHandler[AllocatePaymentCommand, PaymentDTO]):
             if payment.is_cancelled:
                 raise PaymentAlreadyCancelledError(str(payment.id))
             
-            # 4. التحقق من أن المبلغ لا يتجاوز قيمة الدفعة
-            if command.amount > payment.amount.amount:
+            # 4. التحقق من أن المبلغ لا يتجاوز **الرصيد غير المخصَّص** من الدفعة.
+            #    المقارنة بقيمة الدفعة وحدها كانت تسمح بتخصيص تراكمي يتجاوز
+            #    قيمة الدفعة عبر عدة توزيعات متتالية (تخصيص زائد).
+            allocated = (
+                sum((ln.amount.amount for ln in payment.lines), Decimal("0"))
+                if payment.lines else Decimal("0")
+            )
+            available = payment.amount.amount - allocated
+            if command.amount > available:
                 raise ValueError(
-                    f"Allocation amount {command.amount} exceeds payment amount {payment.amount.amount}"
+                    f"Allocation amount {command.amount} exceeds unallocated payment amount {available}"
                 )
             
             # 5. التحقق من عملة الدفعة (اختياري)
@@ -112,12 +119,15 @@ class AllocatePaymentHandler(BaseHandler[AllocatePaymentCommand, PaymentDTO]):
                 raise ValueError(result.get('message', 'Allocation failed'))
             
             # 7. تحديث حالة الدفعة
-            if payment.allocated_amount >= payment.amount.amount:
-                payment.status = "completed"
+            #    `allocated_amount` ليس مخزَّناً على كيان الدفعة (قراءته كانت
+            #    ترفع AttributeError)، فيُحسب المجموع المخصَّص محلياً.
+            new_allocated = allocated + command.amount
+            if new_allocated >= payment.amount.amount:
+                payment.status = PaymentStatus.COMPLETED
                 logger.info(f"Payment {payment.code} fully allocated and completed")
             else:
-                payment.status = "pending"
-                logger.info(f"Payment {payment.code} partially allocated ({payment.allocated_amount}/{payment.amount.amount})")
+                payment.status = PaymentStatus.PENDING
+                logger.info(f"Payment {payment.code} partially allocated ({new_allocated}/{payment.amount.amount})")
             
             # 8. حفظ التغييرات
             payment_repo.save(payment)

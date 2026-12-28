@@ -177,6 +177,21 @@ class Payment:
         return self.amount
 
     @property
+    def allocated_amount(self) -> Money:
+        """المبلغ المخصَّص فعلياً عبر الأسطر (مشتقٌّ لا مخزَّن)."""
+        if not self.lines:
+            return Money.zero(self.currency)
+        allocated = Money.zero(self.currency)
+        for line in self.lines:
+            allocated += line.amount
+        return allocated
+
+    @property
+    def unallocated_amount(self) -> Money:
+        """المبلغ المتبقي غير المخصَّص من إجمالي الدفعة."""
+        return self.amount - self.allocated_amount
+
+    @property
     def display_name(self) -> str:
         """الاسم المعروض"""
         branch_info = f" ({self.customer_branch_name or self.customer_branch_code})" if self.customer_branch_id else ""
@@ -543,10 +558,7 @@ class Payment:
         if amount is not None and amount.amount != self.amount.amount:
             if amount.is_zero() or amount.amount < 0:
                 raise ValueError("Payment amount must be positive")
-            allocated = (
-                sum((line.amount.amount for line in self.lines), Decimal("0"))
-                if self.lines else Decimal("0")
-            )
+            allocated = self.allocated_amount.amount
             if allocated and amount.amount < allocated:
                 raise ValueError(
                     f"Cannot set payment amount to {amount.amount}: "

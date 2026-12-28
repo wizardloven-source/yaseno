@@ -16,7 +16,7 @@ from typing import Optional, List, Dict, Any
 from sqlalchemy import (
     String, Numeric, DateTime, Boolean, ForeignKey, 
     Enum, Index, CheckConstraint, UniqueConstraint, Text,
-    Integer, BigInteger, Date as SQLDate
+    Integer, BigInteger, Date as SQLDate, text
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -111,6 +111,23 @@ class JournalEntryModel(Base):
         Index("idx_je_posted_date", "is_posted", "entry_date"),
         Index("idx_je_date_range", "entry_date"),
         Index("idx_je_reference", "reference"),
+        # P0-3: قيد أرصدة افتتاحية واحد فقط — فهرس فريد جزئي يمنع الترحيل
+        # المكرر حتى لو تسرّب طلبان متزامنان من فحص المعاملة.
+        Index(
+            "ux_je_opening_balance",
+            "transaction_type",
+            unique=True,
+            postgresql_where=text("transaction_type = 'opening_balance'"),
+        ),
+        # P1-4: قيد افتتاحي واحد لكل صندوق (المرجع = كود الصندوق). يمنع
+        # ترحيل قيدَي رصيد افتتاحي للصندوق نفسه من طلبين متزامنين.
+        Index(
+            "ux_je_fund_opening",
+            "transaction_type",
+            "reference",
+            unique=True,
+            postgresql_where=text("transaction_type = 'fund_opening'"),
+        ),
     )
     
     def __repr__(self) -> str:

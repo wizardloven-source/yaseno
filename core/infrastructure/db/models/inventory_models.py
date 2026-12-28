@@ -10,7 +10,7 @@ from typing import Optional, List, Dict, Any
 
 from sqlalchemy import (
     String, Numeric, DateTime, Boolean, ForeignKey,
-    Enum, Index, CheckConstraint, Text, Date, Integer
+    Enum, Index, CheckConstraint, Text, Date, Integer, text
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB, ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -85,6 +85,17 @@ class StockMovementModel(Base):
         Index("idx_stock_movements_type_date", "movement_type", "movement_date"),
         Index("idx_stock_movements_batch", "batch_number"),
         Index("idx_stock_movements_created", "created_at"),
+        # P1-7: رصيد افتتاحي واحد فقط لكل (نوع مرجع، مرجع). فهرس فريد جزئي
+        # يخصّ ``opening_balance`` وحده — بقية المراجع (فاتورة، أمر شراء…)
+        # تتكرّر بلا حد. يمنع تسجيل رصيدين افتتاحيين للصنف نفسه في المخزن
+        # نفسه من طلبين متزامنين (نمط ux_je_fund_opening في account_model).
+        Index(
+            "ux_sm_opening_balance",
+            "reference_type",
+            "reference_id",
+            unique=True,
+            postgresql_where=text("reference_type = 'opening_balance'"),
+        ),
         CheckConstraint("quantity >= 0", name="chk_stock_movement_quantity_non_negative"),
         CheckConstraint("unit_cost >= 0", name="chk_stock_movement_unit_cost_non_negative"),
         CheckConstraint("total_cost >= 0", name="chk_stock_movement_total_cost_non_negative"),

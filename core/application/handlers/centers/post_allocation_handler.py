@@ -16,6 +16,13 @@ from core.application.centers.converters import allocation_to_dto
 
 logger = logging.getLogger(__name__)
 
+# حساب الوساطة الذي يُقيَّد دائناً عند توزيع مصروفات مركز على مراكز أخرى.
+# وجوده يمنع تكرار نفس الحساب على طرفي القيد (مدين = دائن) فيُفقد أثر التوزيع.
+ALLOCATION_CLEARING_ACCOUNT = "5190"  # حساب وساطة توزيعات مراكز التكلفة
+
+# الحساب الافتراضي للمركز الذي لم يُربط بعد بحساب أستاذ خاص به.
+DEFAULT_CENTER_ACCOUNT = "5060"  # حساب المصروفات الإدارية
+
 
 class PostAllocationHandler(BaseHandler[PostAllocationCommand, AllocationDTO]):
     """
@@ -23,8 +30,11 @@ class PostAllocationHandler(BaseHandler[PostAllocationCommand, AllocationDTO]):
     
     يقوم بترحيل التوزيع وإنشاء القيد المحاسبي المرتبط به.
     """
-    def __init__(self, uow: IUnitOfWork):
+    def __init__(self, uow: IUnitOfWork, posting_engine=None):
         super().__init__(uow)
+        # محرك الترحيل لازم: بدونه يُحفظ القيد كمسودة فلا أثر محاسبي
+        # للتوزيع رغم أن التوزيع يُعلَّم «مُرحَّلاً».
+        self._posting_engine = posting_engine
     
     @property
     def _service(self):
@@ -67,6 +77,9 @@ user_context: UserContext) -> AllocationDTO:
                     f"total={allocation.total_amount}, allocated={allocation.total_allocated}"
                 )
 
+            if self._posting_engine is None:
+                raise ValueError("محرك الترحيل المحاسبي غير مهيأ — لا يمكن ترحيل التوزيع")
+
             # إنشاء القيد المحاسبي
             journal_entry_id = self._create_journal_entry(allocation, user_context)
 
@@ -103,21 +116,40 @@ user_context: UserContext) -> AllocationDTO:
         # أسطر المدين (المراكز المستهدفة)
         for center_code, amount in allocation.allocations.items():
             if amount > 0:
-                # الحصول على حساب المركز (يجب أن يكون معرفاً مسبقاً)
-                account_code = self._get_center_account(center_code)
+                debit_account = self._resolve_center_account(center_code, side="debit")
+                credit_side = self._resolve_center_account(
+                    allocation.source_center_code, side="credit"
+                )
+                if debit_account == credit_side:
+                    raise ValueError(
+                        f"لا يمكن ترحيل التوزيع {allocation.id}: "
+                        f"حساب المركز {center_code} ({debit_account}) يساوي حساب المصدر — "
+                        f"القيد سيكون بلا أثر محاسبي"
+                    )
                 lines.append(JournalLine(
-                    account_code=AccountCode(account_code),
+                    account_code=AccountCode(debit_account),
                     debit=Money(amount, "USD"),
                     credit=Money(Decimal('0'), "USD")
                 ))
 
         # سطر الدائن (المركز المصدر)
-        source_account = self._get_center_account(allocation.source_center_code)
+        source_account = self._resolve_center_account(
+            allocation.source_center_code, side="credit"
+        )
         lines.append(JournalLine(
             account_code=AccountCode(source_account),
             debit=Money(Decimal('0'), "USD"),
             credit=Money(allocation.total_amount, "USD")
         ))
+
+        # التحقق من التوازن قبل الحفظ (لا تكفي فحوص الكيان وحدها)
+        total_debit = sum(line.debit.amount for line in lines)
+        total_credit = sum(line.credit.amount for line in lines)
+        if total_debit != total_credit:
+            raise ValueError(
+                f"لا يمكن ترحيل التوزيع {allocation.id}: "
+                f"غير متوازن (مدين={total_debit} دائن={total_credit})"
+            )
 
         # إنشاء القيد
         entry = JournalEntry(
@@ -126,18 +158,55 @@ user_context: UserContext) -> AllocationDTO:
             lines=lines
         )
 
+        if not lines:
+            raise ValueError(
+                f"لا يمكن ترحيل التوزيع {allocation.id}: لا أسطر قيد"
+            )
+
         # حفظ القيد
         self._uow.journal_entries.save(entry)
         self._uow.flush()
 
+        # ترحيل القيد فعلياً — الحفظ وحده يُبقي القيد مسودة
+        post_result = self._posting_engine.post(
+            entry, str(getattr(user_context, 'user_id', 'system') or 'system'), commit=False
+        )
+        if not getattr(post_result, 'success', False):
+            raise ValueError(
+                f"فشل ترحيل قيد التوزيع {allocation.id}: "
+                f"{getattr(post_result, 'message', '')}"
+            )
+
         return str(entry.id)
 
-    def _get_center_account(self, center_code: str) -> str:
+    def _resolve_center_account(self, center_code: str, *, side: str = "debit") -> str:
         """
-        الحصول على حساب الأستاذ المرتبط بالمركز
-        
-        TODO: يجب ربط المراكز بالحسابات في نظام شجرة الحسابات
+        تحديد حساب الأستاذ الذي يخدم طرفاً واحداً من القيد.
+
+        المدين: حساب المركز المستهدف (يُقرأ من ربط المركز إن وُجد، وإلا الافتراضي).
+        الدائن: حساب الوساطة الموحد — لا يُستخدم حساب المركز دائناً حتى لا يظهر
+        نفس الحساب على الطرفين فيُلغى أثر التوزيع.
         """
-        # مؤقتاً: استخدام حساب افتراضي
-        # في النظام الكامل، يجب ربط كل مركز بحساب محدد
-        return "5060"  # حساب المصروفات الإدارية
+        from core.domain.centers.value_objects import CenterCode
+
+        if side == "credit":
+            return ALLOCATION_CLEARING_ACCOUNT
+
+        center = None
+        centers_repo = getattr(self._uow, "centers", None)
+        if centers_repo is not None:
+            center = centers_repo.get_by_code(CenterCode(center_code))
+        if center is None:
+            raise ValueError(
+                f"Center not found for allocation: {center_code}"
+            )
+
+        linked_account = None
+        metadata = getattr(center, "center_metadata", None)
+        if isinstance(metadata, dict):
+            linked_account = metadata.get("account_code")
+        if not linked_account:
+            linked_account = getattr(center, "account_code", None)
+        if not linked_account:
+            linked_account = DEFAULT_CENTER_ACCOUNT
+        return str(linked_account)

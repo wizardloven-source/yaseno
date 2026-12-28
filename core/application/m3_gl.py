@@ -76,6 +76,14 @@ def post_journal(
     result = orchestrator.create_journal_entry(
         request=request, posted_by=posted_by, commit=False
     )
+    # عقد القيد المزدوج: فشل الترحيل يجب أن يُفشل العملية كلها، لا أن يمرّ صامتاً.
+    # كان المستدعون يقرأون ``res.journal_entry_id`` مباشرة دون فحص ``success``،
+    # فيُسجَّل مستند (شيك/سلفة/أمر عمل/استلام) بلا قيد ولا أثر محاسبي.
+    if not getattr(result, "success", False):
+        raise ValueError(
+            f"فشل ترحيل القيد المحاسبي ({entity_type}/{entity_id}): "
+            f"{getattr(result, 'message', '') or 'بدون رسالة'}"
+        )
     if commit:
         uow.commit()
     return result

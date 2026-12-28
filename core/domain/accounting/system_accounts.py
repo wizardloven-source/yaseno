@@ -28,6 +28,7 @@ SYSTEM_ACCOUNTS: Dict[str, Dict[str, Optional[str]]] = {
     "3990": {"name": "ملخص الدخل", "account_type": "equity", "description": "حساب ملخص الدخل للإقفال", "currency": "USD"},
     "4010": {"name": "إيرادات المبيعات", "account_type": "revenue", "description": "إيرادات المبيعات", "currency": "USD"},
     "5010": {"name": "تكلفة البضاعة المباعة", "account_type": "expense", "description": "تكلفة البضاعة المباعة", "currency": "USD"},
+    "5190": {"name": "حساب وساطة توزيعات مراكز التكلفة", "account_type": "expense", "description": "حساب وسيط لتوزيع مصروفات المراكز", "currency": "USD"},
     "5900": {"name": "فروقات العملات", "account_type": "expense", "description": "فروقات العملات والتسوية", "currency": "USD"},
 }
 

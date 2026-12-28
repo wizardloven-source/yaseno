@@ -221,7 +221,13 @@ class ReturnInvoiceHandler(BaseHandler[ReturnInvoiceCommand, InvoiceDTO]):
                 engine._account_repo = self._uow.accounts
                 engine._uow = self._uow
                 
-                engine.post(journal_entry, user_context.user_id, commit=False)
+                post_result = engine.post(journal_entry, user_context.user_id, commit=False)
+                # عقد القيد المزدوج: لا يُقبل مرتجع بلا قيد عكسي مُرحَّل فعلاً.
+                if not getattr(post_result, "success", False):
+                    raise ValueError(
+                        "فشل ترحيل القيد العكسي للمرتجع: "
+                        f"{getattr(post_result, 'message', '') or 'بدون رسالة'}"
+                    )
             
             # 4. إعادة المخزون (حركة واردة) للمنتجات المرتجعة فقط
             if self._stock_service:

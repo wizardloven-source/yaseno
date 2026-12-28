@@ -4,7 +4,7 @@ POSTGRESQL REPOSITORY IMPLEMENTATIONS - ENTERPRISE GRADE
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Any
 from uuid import UUID
 
 from sqlalchemy import select, and_, func, update, delete, text
@@ -14,7 +14,8 @@ from core.domain.accounting.entities import JournalEntry, JournalLine
 from core.domain.accounting.value_objects import EntryId, JournalEntryId, TransactionType, PeriodReference
 from core.domain.shared.value_objects import AccountCode, Money
 from core.domain.accounting.exceptions import (
-    EntryNotFoundError, ConcurrentModificationError, InvalidAccountError, InvalidPeriodError
+    EntryNotFoundError, ConcurrentModificationError, InvalidAccountError, InvalidPeriodError,
+    PostedEntryModificationError
 )
 from core.domain.accounting.interfaces import (
     IJournalEntryRepository, ILedgerRepository, IAccountRepository,
@@ -40,6 +41,19 @@ def _get_id_value(id_obj) -> str:
     if hasattr(id_obj, 'value'):
         return str(id_obj.value)
     return str(id_obj)
+
+
+def _same_datetime(left, right) -> bool:
+    """مقارنة تاريخين مع توحيد المنطقة الزمنية (ساذج ⇄ واعٍ)."""
+    if left is None or right is None:
+        return left is None and right is None
+    left_tz = getattr(left, "tzinfo", None)
+    right_tz = getattr(right, "tzinfo", None)
+    if left_tz is None:
+        left = left.replace(tzinfo=timezone.utc)
+    if right_tz is None:
+        right = right.replace(tzinfo=timezone.utc)
+    return left == right
 
 
 def _domain_to_journal_entry_model(entry: JournalEntry) -> JournalEntryModel:
@@ -134,8 +148,77 @@ class PostgresJournalEntryRepository(IJournalEntryRepository):
         else:
             self._create_new_entry(entry)
 
+    def _persisted_lines(self, entry_id) -> List[tuple]:
+        """الأسطر المحاسبية المخزَّنة فعلاً (حساب، مدين، دائن، عملة، ترتيب)."""
+        rows = self._session.execute(
+            select(AccountModel.code, JournalLineModel.debit_amount,
+                   JournalLineModel.credit_amount, JournalLineModel.currency,
+                   JournalLineModel.line_order)
+            .join(AccountModel, AccountModel.id == JournalLineModel.account_id)
+            .where(JournalLineModel.journal_entry_id == entry_id)
+            .order_by(JournalLineModel.line_order)
+        ).all()
+        return [
+            (
+                str(account_code),
+                Decimal(str(debit)).quantize(Decimal("0.001")),
+                Decimal(str(credit)).quantize(Decimal("0.001")),
+                str(currency or ""),
+                int(order or 0),
+            )
+            for account_code, debit, credit, currency, order in rows
+        ]
+
+    @staticmethod
+    def _entry_lines(entry: JournalEntry) -> List[tuple]:
+        """الأسطر المحاسبية في الكيان بنفس صورة المقارنة."""
+        return [
+            (
+                str(getattr(line.account_code, "code", line.account_code)),
+                line.debit.amount.quantize(Decimal("0.001")),
+                line.credit.amount.quantize(Decimal("0.001")),
+                str(line.currency or ""),
+                idx,
+            )
+            for idx, line in enumerate(entry.lines)
+        ]
+
+    def _guard_posted_entry(self, existing: JournalEntryModel, entry: JournalEntry) -> None:
+        """حرس القيد المُرحَّل: لا تعديل على الأسطر أو الحقول المالية بعد الترحيل.
+
+        كان الحرس موجوداً في الكيان فقط، فيُرفض ``entry.add_line`` على كائن
+        مرحَّل — لكن أي مسار يستدعي ``save()`` بقيد مرحَّل كان يمرّ على
+        ``_update_existing_entry`` (DELETE كل الأسطر ثم INSERT) فيعيد كتابة
+        قيد تاريخي بصمت. هنا يُمنع ذلك على مستوى المستودع: الترحيل الأولي
+        (``False → True``) مسموح، والتغييرات المسموحة بعد الترحيل هي
+        ``posted_at``/``posted_by``/``reversed_entry_id``/``version`` فقط.
+        """
+        if not existing.is_posted:
+            return
+
+        reasons: Dict[str, Any] = {}
+
+        if entry.is_posted is False:
+            reasons["is_posted"] = "محاولة إلغاء ترحيل قيد مُرحَّل"
+        if not _same_datetime(existing.entry_date, entry.date):
+            reasons["date"] = f"{existing.entry_date} → {entry.date}"
+        if (existing.description or "") != (entry.description or ""):
+            reasons["description"] = "تغيير وصف قيد مُرحَّل"
+        if self._persisted_lines(existing.id) != self._entry_lines(entry):
+            reasons["lines"] = "تغيير أسطر قيد مُرحَّل"
+
+        if reasons:
+            raise PostedEntryModificationError(
+                str(entry.id),
+                operation="modify",
+                details={"entry_id": str(entry.id), "reasons": reasons},
+            )
+
     def _update_existing_entry(self, existing: JournalEntryModel, entry: JournalEntry) -> None:
         """تحديث قيد موجود مع Optimistic Locking."""
+        # 0. ✅ حماية القيد المُرحَّل (النزاهة المالية التاريخية)
+        self._guard_posted_entry(existing, entry)
+
         now = datetime.now(timezone.utc)
         new_version = existing.version + 1
 

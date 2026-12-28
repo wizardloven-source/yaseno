@@ -237,6 +237,37 @@ class GetLowStockQuery:
 
 
 # =============================================================================
+# P1-7: الرصيد الافتتاحي للمخزون
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class RecordOpeningStockCommand:
+    """أمر تسجيل رصيد افتتاحي لصنف في مخزن معيّن.
+
+    **لماذا هذا الأمر؟** قبل P1-7 كان بإمكان مسار/شاشة أن تكتب كمية افتتاحية
+    للمخزون بلا أي حركة ولا قيد محاسبي مقابل (انظر ``_create_product`` في
+    ``api_routers/imports.py`` الذي يكتب ``stock_quantity`` مباشرةً). الرصيد
+    الافتتاحي ليس رقمًا يُكتب على البطاقة: هو **حركة مخزون واردة** + **قيد
+    محاسبي متوازن** (مدين المخزون / دائن حساب افتتاحي). هذا الأمر يجمع
+    الاثنين في معاملة واحدة.
+    """
+    entity_type: str  # product, raw_material, ...
+    entity_id: str
+    quantity: Decimal
+    unit_cost: Decimal
+    currency: str
+    location: Optional[str] = None
+    opening_date: Optional[date] = None
+    notes: str = ""
+    created_by: str = "system"
+
+    @property
+    def entity(self) -> EntityId:
+        return EntityId(self.entity_type, self.entity_id)
+
+
+# =============================================================================
 # Exports
 # =============================================================================
 
@@ -246,6 +277,7 @@ __all__ = [
     "CreatePurchaseMovementCommand",
     "CreateSaleMovementCommand",
     "CreateAdjustmentMovementCommand",
+    "RecordOpeningStockCommand",
     
     # Batches
     "CreateStockBatchCommand",

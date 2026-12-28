@@ -190,7 +190,65 @@ class PostJournalEntryHandler(BaseHandler[PostJournalEntryCommand, JournalEntryR
     def __init__(self, uow: IUnitOfWork, posting_engine: PostingEngine):
         super().__init__(uow)
         self._posting_engine = posting_engine
-    
+
+    @staticmethod
+    def _to_date(value):
+        """تحويل أي طابع زمني إلى تاريخ للمقارنة مع الفترة المالية."""
+        if value is None:
+            return None
+        return value.date() if hasattr(value, "date") else value
+
+    @staticmethod
+    def _is_admin(user_context: UserContext = None) -> bool:
+        """هل المستخدم مسؤول (يُسمح له بتجاوز قفل الفترة عند force)؟"""
+        if user_context is None:
+            return False
+        if getattr(user_context, "is_super_admin", False):
+            return True
+        roles = getattr(user_context, "roles", None) or ()
+        return any(str(role) in ("admin", "super_admin") for role in roles)
+
+    def _assert_period_open(self, entry: JournalEntry, command: PostJournalEntryCommand,
+                            user_context: UserContext = None) -> None:
+        """فحص قفل الفترة المالية **داخل المعاملة نفسها**.
+
+        كان الفحص في الـ router ضمن نطاق (uow) منفصل يُغلق قبل إرسال الأمر،
+        ثم ينفّذ المعالج في نطاق/معاملة جديدة — أي نافذة TOCTOU: يمكن إقفال
+        الفترة بين الفحص والترحيل. هنا الفحص يقع على جلسة المعاملة الحالية
+        قبل أي حفظ، ويرفع ClosedPeriodError فيُلغي الـ UoW العملية كلها.
+        """
+        if user_context is None:
+            try:
+                from core.application.security.authorization import get_current_user_context
+                user_context = get_current_user_context()
+            except Exception:  # pragma: no cover - سياق مستخدم غير متاح
+                user_context = None
+
+        if command.force and self._is_admin(user_context):
+            logger.warning(f"⚠️ Force posting entry {entry.id} by {command.posted_by} in closed period")
+            return
+
+        period_repo = getattr(self._uow, "periods", None)
+        if period_repo is None:
+            return
+
+        entry_date = self._to_date(entry.date)
+        try:
+            period = period_repo.get_period_by_date(entry_date)
+        except Exception as e:
+            logger.warning(f"Period lookup failed for {entry_date}: {e}")
+            return
+
+        if period is None:
+            return
+        # is_closed يجب أن تكون True صراحةً (قيمة منطقية) — لا يكفي أنها "truthy"
+        if getattr(period, "is_closed", False) is not True:
+            return
+
+        period_name = getattr(period, "name", None)
+        period_name = getattr(period_name, "name", None) or str(period_name or "closed period")
+        raise ClosedPeriodError(period_name, entry_date=entry_date)
+
     @handle_handler_exceptions
     # @require_permission(Permission.POST_ENTRY)
     def handle(self, command: PostJournalEntryCommand, user_context: UserContext = None) -> JournalEntryResponseDTO:
@@ -204,6 +262,9 @@ class PostJournalEntryHandler(BaseHandler[PostJournalEntryCommand, JournalEntryR
             
             if not entry:
                 raise EntryNotFoundError(command.entry_id)
+
+            # فحص قفل الفترة داخل المعاملة (بعد قراءة القيد وقبل أي حفظ/ترحيل)
+            self._assert_period_open(entry, command, user_context)
             
             # ربط محرك الترحيل بجلسة المعاملة الحالية
             # (السبب: posting_engine مُسجل كـ Singleton قد يحمل جلسات قديمة من نطاقات سابقة)

@@ -102,7 +102,8 @@ class CentersModule(Module):
             "post_allocation_handler",
             "core.application.handlers.centers.PostAllocationHandler",
             lifetime=ServiceLifetime.TRANSIENT,
-            dependencies=["uow"]  # ✅ معامل واحد فقط (posting_engine اختياري)
+            # ✅ محرك الترحيل لازم لترحيل قيد التوزيع فعلياً (لا مسودة صامتة)
+            dependencies=["uow", "posting_engine"]
         )
         
         # ========== Query Handlers ==========

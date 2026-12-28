@@ -7,13 +7,15 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 
-from fastapi import APIRouter, Query, Depends
+from fastapi import APIRouter, Query, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 
 from api_routers.shared import (
     bootstrap, logger, ApiResponse, get_current_user,
 )
 from api_routers.shared.auth_deps import require_permission
+from core.application.security.authorization import get_current_user_context
 
 router = APIRouter(prefix="", tags=["inventory"])
 
@@ -137,6 +139,22 @@ class StockTransferRequest(BaseModel):
     reference_id: str = ""
     batch_number: Optional[str] = None
     serial_numbers: Optional[List[str]] = None
+    notes: str = ""
+
+
+class OpeningStockRequest(BaseModel):
+    """طلب تسجيل رصيد افتتاحي للمخزون (P1-7).
+
+    الكمية والتكلفة إلزاميتان وموجبتان: الرصيد الافتتاحي حركة مخزون واردة
+    وقيد محاسبي معاً، فلا معنى له بكمية صفر أو تكلفة صفر.
+    """
+    entity_type: str
+    entity_id: str
+    quantity: Decimal
+    unit_cost: Decimal
+    currency: str = "USD"
+    location: Optional[str] = None
+    opening_date: Optional[date] = None
     notes: str = ""
 
 
@@ -293,6 +311,62 @@ async def create_adjustment_movement(
         return ApiResponse(success=True, message="تم تسجيل حركة تسوية المخزون بنجاح", data=jsonable_encoder(dto))
     except Exception as e:
         logger.error(f"Error creating adjustment movement: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+@router.post("/api/inventory/opening-balances", response_model=ApiResponse)
+async def record_opening_stock(
+    request: OpeningStockRequest,
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("inventory.create_movement"),
+):
+    """تسجيل رصيد افتتاحي لصنف: حركة مخزون واردة + قيد محاسبي في معاملة واحدة."""
+    _ctx = get_current_user_context()
+    if not (_ctx and _ctx.has_permission("inventory.create_movement")):
+        raise HTTPException(status_code=403, detail="ليس لديك الصلاحية المطلوبة")
+
+    from core.application.handlers.inventory.opening_stock_handler import (
+        OpeningStockConflictError,
+        InvalidOpeningStockError,
+    )
+    from core.application.inventory.commands import RecordOpeningStockCommand
+    from fastapi.encoders import jsonable_encoder
+
+    try:
+        command_bus = bootstrap.container.resolve("command_bus")
+        command = RecordOpeningStockCommand(
+            entity_type=request.entity_type,
+            entity_id=request.entity_id,
+            quantity=request.quantity,
+            unit_cost=request.unit_cost,
+            currency=request.currency,
+            location=request.location,
+            opening_date=request.opening_date,
+            notes=request.notes,
+            created_by=current_user["username"],
+        )
+        result = command_bus.dispatch(command)
+        return ApiResponse(
+            success=True,
+            message="تم تسجيل الرصيد الافتتاحي للمخزون بنجاح",
+            data=jsonable_encoder(result),
+        )
+    except HTTPException:
+        raise
+    except OpeningStockConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except InvalidOpeningStockError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except IntegrityError as e:
+        # سباق متزامن أفلت من فحص المعاملة: الفهرس الفريد ux_sm_opening_balance
+        # (أو قيده المحاسبي) هو خط الدفاع الأخير ⇒ 409 لا 500.
+        logger.warning(f"Opening stock unique conflict: {e}")
+        raise HTTPException(
+            status_code=409,
+            detail="رصيد افتتاحي مسجّل مسبقاً لهذا الصنف في هذا المخزن",
+        )
+    except Exception as e:
+        logger.error(f"Error recording opening stock: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
 
 

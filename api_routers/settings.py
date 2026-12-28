@@ -5,7 +5,7 @@ Roles & Permissions, Fiscal Periods, Year-end Closing, Notifications, Audit Log,
 
 import uuid
 from decimal import Decimal
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, time, timezone
 from datetime import date as date_type
 from typing import List, Optional, Dict, Any
 
@@ -18,7 +18,7 @@ import shutil
 import glob as _glob
 from pathlib import Path
 
-from api_routers.shared import bootstrap, logger, ApiResponse, get_current_user
+from api_routers.shared import bootstrap, logger, ApiResponse, get_current_user, CloseYearRequest
 from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["settings"])
@@ -391,8 +391,8 @@ class CreatePeriodRequest(BaseModel):
 
 # ---------- Year-end Closing ----------
 
-class CloseYearRequest(BaseModel):
-    retained_earnings_code: str = Field(..., min_length=3, max_length=20)
+# P1-6: النموذج CloseYearRequest يُستورد من api_routers/shared/models.py
+# (يقبل closing_account_code و retained_earnings_code معاً) — لا تعريف مكرر هنا.
 
 
 # ---------- Opening Balances ----------
@@ -421,10 +421,21 @@ class OpeningBalancesRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_ob_balanced(self) -> 'OpeningBalancesRequest':
-        total_debit = sum(line.debit for line in self.lines)
-        total_credit = sum(line.credit for line in self.lines)
-        if total_debit != total_credit:
-            raise ValueError(f"الأرصدة الافتتاحية غير متوازنة. مدين: {total_debit}, دائن: {total_credit}")
+        # P0-2: عملة واحدة لكل الأسطر (أو الضمني USD) — الخلط يُرفض صراحةً قبل
+        # الوصول إلى مسار الإنشاء، فلا يُنشأ قيد بعملتين مختلفتين على الإطلاق.
+        currency = _resolve_opening_currency(self.lines)
+        totals: Dict[str, tuple] = {}
+        for line in self.lines:
+            code = _ob_line_currency(line) or currency
+            debit, credit = totals.get(code, (Decimal("0"), Decimal("0")))
+            totals[code] = (debit + line.debit, credit + line.credit)
+        unbalanced = {code: pair for code, pair in totals.items() if pair[0] != pair[1]}
+        if unbalanced:
+            details = "; ".join(
+                f"{code}: مدين {debit}, دائن {credit}"
+                for code, (debit, credit) in sorted(unbalanced.items())
+            )
+            raise ValueError(f"الأرصدة الافتتاحية غير متوازنة. {details}")
         return self
 
 
@@ -457,6 +468,97 @@ def _find_opening_offset_account(uow):
     if row:
         return str(row)
     return None
+
+
+def _ob_line_currency(line) -> Optional[str]:
+    """عملة السطر مُطبَّعة (أو None إن لم تُحدَّد)."""
+    code = (line.currency or "").strip().upper()
+    return code or None
+
+
+def _resolve_opening_currency(lines) -> str:
+    """P0-2: عملة واحدة موحَّدة لكل أسطر الأرصدة الافتتاحية.
+
+    - كل الأسطر بلا عملة  -> USD (السلوك القديم محفوظ).
+    - سطر بلا عملة مع آخر محدد -> يرث العملة المحددة (توحيد لا خلط).
+    - عملتان مختلفتان أو رمز بطول غير 3 -> ValueError (ترجَم إلى 422).
+    """
+    currencies = set()
+    for line in lines:
+        code = _ob_line_currency(line)
+        if not code:
+            continue
+        if len(code) != 3:
+            raise ValueError(
+                f"رمز العملة غير صالح: '{line.currency}' — يجب أن يتكون من 3 أحرف"
+            )
+        currencies.add(code)
+    if len(currencies) > 1:
+        raise ValueError(
+            "لا يمكن خلط العملات في الأرصدة الافتتاحية: "
+            + ", ".join(sorted(currencies))
+        )
+    if currencies:
+        return currencies.pop()
+    return "USD"
+
+
+def _build_opening_balance_lines(request_lines, offset_code: str, currency: str):
+    """بناء أسطر القيد كاملةً بعملة واحدة — بما فيها سطر الوساطة."""
+    from core.domain.accounting.entities import JournalLine
+    from core.domain.shared.value_objects import AccountCode, Money
+
+    zero = lambda: Money(Decimal("0"), currency)
+    lines = []
+    total_debit = Decimal("0")
+    total_credit = Decimal("0")
+    for line in request_lines:
+        if line.debit > 0:
+            lines.append(JournalLine(
+                account_code=AccountCode(line.account_code),
+                debit=Money(Decimal(line.debit), currency),
+                credit=zero(),
+            ))
+            total_debit += Decimal(line.debit)
+        if line.credit > 0:
+            lines.append(JournalLine(
+                account_code=AccountCode(line.account_code),
+                debit=zero(),
+                credit=Money(Decimal(line.credit), currency),
+            ))
+            total_credit += Decimal(line.credit)
+    # سطر الوساطة يُضاف **بمقدار الفرق الصافي فقط** وبالعملة نفسها (P0-2).
+    # (الطلب المتوازن لا يُنتج سطر وساطة إطلاقاً — لا سطرَي وساطة متساويَين
+    #  يُلغيان بعضهما؛ فذلك كان يُنتج مديناً على حساب equity يرفضه المدقّق.)
+    if total_debit > total_credit:
+        lines.append(JournalLine(
+            account_code=AccountCode(offset_code),
+            debit=zero(),
+            credit=Money(total_debit - total_credit, currency),
+        ))
+    elif total_credit > total_debit:
+        lines.append(JournalLine(
+            account_code=AccountCode(offset_code),
+            debit=Money(total_credit - total_debit, currency),
+            credit=zero(),
+        ))
+    return lines
+
+
+def _opening_posting_status(message: str) -> int:
+    """تصنيف فشل الترحيل: تعارض حالة (409) مقابل بيانات غير صالحة (422)."""
+    text = (message or "").lower()
+    conflict_markers = (
+        "already posted",
+        "closed",
+        "fiscal",
+        "period",
+        "duplicate",
+        "unique",
+    )
+    if any(marker in text for marker in conflict_markers):
+        return status.HTTP_409_CONFLICT
+    return status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
 # =============================================================================
@@ -2106,9 +2208,22 @@ async def get_fiscal_year_closing_summary(period_id: str, current_user: dict = D
 
 @router.post("/api/fiscal-periods/{period_id}/close-year", response_model=ApiResponse)
 async def close_fiscal_year(period_id: str, request: CloseYearRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("settings.manage_fiscal_periods")):
+    """إقفال السنة المالية: قيد إقفال مُرحَّل + إغلاق الفترات والسنة في معاملة واحدة.
+
+    P1-15: القيد وترحيله وإغلاق الفترات والسنة كلها داخل UoW واحد (ذرّية)؛
+    الفشل في أي خطوة يتراجع عن كل ما سبقها.
+    P0-10: لا تخطٍّ لفحص الفترة المالية في مسار الإقفال — الترحيل يمرّ بفحص
+    الفترة كاملاً (تاريخ مستقبلي أو فترة مقفلة = رفض).
+    """
     try:
         from sqlalchemy import text
-        from core.application.accounting.commands import CreateJournalEntryCommand, PostJournalEntryCommand
+        from sqlalchemy.exc import IntegrityError
+        from core.domain.accounting.entities import JournalEntry, JournalLine
+        from core.domain.shared.value_objects import AccountCode, Money
+
+        username = current_user["username"]
+        closing_code = request.closing_account_code
+        reference = f"CLOSE-YEAR-{period_id[:8]}"
 
         with bootstrap.uow() as uow:
             period = uow.session.execute(text(
@@ -2116,24 +2231,50 @@ async def close_fiscal_year(period_id: str, request: CloseYearRequest, current_u
                 "FROM fiscal_periods WHERE id::text = :pid"
             ), {"pid": period_id}).mappings().first()
             if period is None:
-                return ApiResponse(success=False, message="الفترة المالية غير موجودة")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="الفترة المالية غير موجودة",
+                )
             if period["is_closed"]:
-                return ApiResponse(success=False, message="الفترة المالية مقفلة بالفعل")
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="الفترة المالية مقفلة بالفعل",
+                )
 
             year = uow.session.execute(text(
                 "SELECT id, code, name, start_date, end_date, status "
                 "FROM fiscal_years WHERE id::text = :fyid"
             ), {"fyid": str(period["fiscal_year_id"])}).mappings().first()
             if year is None:
-                return ApiResponse(success=False, message="السنة المالية غير موجودة")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="السنة المالية غير موجودة",
+                )
             if year["status"] == "closed":
-                return ApiResponse(success=False, message="السنة المالية مقفلة بالفعل")
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="السنة المالية مقفلة بالفعل",
+                )
 
             retained = uow.session.execute(text(
                 "SELECT code, name FROM accounts WHERE code = :code"
-            ), {"code": request.retained_earnings_code}).mappings().first()
+            ), {"code": closing_code}).mappings().first()
             if retained is None:
-                return ApiResponse(success=False, message="حساب الأرباح المحتجزة غير موجود")
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"حساب الأرباح المحتجزة غير موجود: {closing_code}",
+                )
+
+            # منع إقفال السنة نفسها مرتين — داخل نفس المعاملة.
+            existing = uow.session.execute(text(
+                "SELECT id FROM journal_entries WHERE transaction_type = 'year_end_closing' "
+                "AND reference = :ref LIMIT 1"
+            ), {"ref": reference}).scalar()
+            if existing is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"قيد إقفال هذه السنة موجود مسبقاً (قيد: {existing}) — لا يجوز إقفالها مرتين",
+                )
 
             year_start = year["start_date"]
             year_end = year["end_date"] or year["start_date"]
@@ -2162,97 +2303,158 @@ async def close_fiscal_year(period_id: str, request: CloseYearRequest, current_u
                 "GROUP BY a.code"
             ), {"start": year_start, "end": year_end}).mappings().all()
 
+            # عملة واحدة لكل أسطر القيد — العملة الأساسية للنظام (USD افتراضياً).
+            base_row = uow.session.execute(text(
+                "SELECT code FROM currencies WHERE is_base = TRUE LIMIT 1"
+            )).mappings().first()
+            currency = str(base_row["code"]).strip().upper() if base_row else "USD"
+            if len(currency) != 3:
+                currency = "USD"
+
+            def _zero() -> Money:
+                return Money(Decimal("0"), currency)
+
             lines = []
             summary = []
             total_net = Decimal("0")
+
             for r in rev_rows:
-                bal = Decimal(r["credit"]) - Decimal(r["debit"])
-                if bal != Decimal("0"):
-                    if bal > 0:
-                        lines.append({"account_code": r["code"], "debit": bal, "description": "إقفال السنة - حساب الإيراد"})
-                        lines.append({"account_code": request.retained_earnings_code, "credit": bal, "description": "إقفال السنة - الأرباح المحتجزة"})
-                    else:
-                        lines.append({"account_code": r["code"], "credit": abs(bal), "description": "إقفال السنة - حساب الإيراد"})
-                        lines.append({"account_code": request.retained_earnings_code, "debit": abs(bal), "description": "إقفال السنة - الأرباح المحتجزة"})
-                    summary.append({"account_code": r["code"], "type": "revenue", "amount": float(bal)})
-                    total_net += bal
+                bal = Decimal(str(r["credit"])) - Decimal(str(r["debit"]))
+                if bal == Decimal("0"):
+                    continue
+                if bal > 0:
+                    # إقفال حساب إيراد دائن: مدين الإيراد / دائن الأرباح المحتجزة
+                    lines.append(JournalLine(
+                        account_code=AccountCode(r["code"]),
+                        debit=Money(bal, currency),
+                        credit=_zero(),
+                    ))
+                    lines.append(JournalLine(
+                        account_code=AccountCode(closing_code),
+                        debit=_zero(),
+                        credit=Money(bal, currency),
+                    ))
+                else:
+                    lines.append(JournalLine(
+                        account_code=AccountCode(r["code"]),
+                        debit=_zero(),
+                        credit=Money(abs(bal), currency),
+                    ))
+                    lines.append(JournalLine(
+                        account_code=AccountCode(closing_code),
+                        debit=Money(abs(bal), currency),
+                        credit=_zero(),
+                    ))
+                summary.append({"account_code": r["code"], "type": "revenue", "amount": float(bal)})
+                total_net += bal
+
             for r in exp_rows:
-                bal = Decimal(r["debit"]) - Decimal(r["credit"])
-                if bal != Decimal("0"):
-                    if bal > 0:
-                        lines.append({"account_code": r["code"], "credit": bal, "description": "إقفال السنة - حساب المصروف"})
-                        lines.append({"account_code": request.retained_earnings_code, "debit": bal, "description": "إقفال السنة - الأرباح المحتجزة"})
-                    else:
-                        lines.append({"account_code": r["code"], "debit": abs(bal), "description": "إقفال السنة - حساب المصروف"})
-                        lines.append({"account_code": request.retained_earnings_code, "credit": abs(bal), "description": "إقفال السنة - الأرباح المحتجزة"})
-                    summary.append({"account_code": r["code"], "type": "expense", "amount": float(bal)})
-                    total_net -= bal
+                bal = Decimal(str(r["debit"])) - Decimal(str(r["credit"]))
+                if bal == Decimal("0"):
+                    continue
+                if bal > 0:
+                    # إقفال حساب مصروف مدين: دائن المصروف / مدين الأرباح المحتجزة
+                    lines.append(JournalLine(
+                        account_code=AccountCode(r["code"]),
+                        debit=_zero(),
+                        credit=Money(bal, currency),
+                    ))
+                    lines.append(JournalLine(
+                        account_code=AccountCode(closing_code),
+                        debit=Money(bal, currency),
+                        credit=_zero(),
+                    ))
+                else:
+                    lines.append(JournalLine(
+                        account_code=AccountCode(r["code"]),
+                        debit=Money(abs(bal), currency),
+                        credit=_zero(),
+                    ))
+                    lines.append(JournalLine(
+                        account_code=AccountCode(closing_code),
+                        debit=_zero(),
+                        credit=Money(abs(bal), currency),
+                    ))
+                summary.append({"account_code": r["code"], "type": "expense", "amount": float(bal)})
+                total_net -= bal
 
             if not lines:
-                return ApiResponse(success=False, message="لا توجد إيرادات أو مصروفات مرحلة لإقفالها")
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="لا توجد إيرادات أو مصروفات مرحلة لإقفالها",
+                )
 
-        command = CreateJournalEntryCommand(
-            date=year_end,
-            description=f"إقفال السنة المالية {year['code']} - {year['name']}",
-            lines=lines,
-            transaction_type="year_end_closing",
-            reference_id=f"CLOSE-YEAR-{period_id[:8]}",
-            created_by=current_user["username"],
-        )
-        command_bus = bootstrap.container.resolve("command_bus")
-        created = command_bus.dispatch(command)
-        entry_id = _extract_entry_id(created)
-        if not entry_id:
-            return ApiResponse(success=False, message="فشل إنشاء قيد الإقفال")
+            entry = JournalEntry(
+                date=datetime.combine(year_end, time.min).replace(tzinfo=timezone.utc),
+                description=f"إقفال السنة المالية {year['code']} - {year['name']}",
+                lines=lines,
+                transaction_type="year_end_closing",
+                reference=reference,
+                created_by=username,
+            )
 
-        with bootstrap.uow() as uow:
+            # نفس نسخة الـ uow: المحرّك Scoped، وحلّه داخل النطاق يعيد جلسته نفسها.
+            engine = bootstrap.container.resolve("posting_engine")
+            engine._uow = uow
+            result = engine.post(entry, username, commit=False)
+            if not result or not result.success:
+                message = (getattr(result, "message", None) or "تعذّر ترحيل قيد الإقفال")
+                errors = list(getattr(result, "errors", None) or [])
+                detail = message if not errors else f"{message} — {'; '.join(str(e) for e in errors)}"
+                uow.rollback()
+                raise HTTPException(status_code=_opening_posting_status(detail), detail=detail)
+
+            entry_id = str(entry.id)
+
+            # المُستودع المستخدم من المحرّك قد يُسقط transaction_type/reference عند
+            # الحفظ، فنثبّتهما صراحةً في نفس المعاملة قبل الـ commit.
             uow.session.execute(
                 text("UPDATE journal_entries SET transaction_type = 'year_end_closing', reference = :ref "
                      "WHERE id::text = :eid"),
-                {"ref": f"CLOSE-YEAR-{period_id[:8]}", "eid": entry_id},
+                {"ref": reference, "eid": entry_id},
             )
-            uow.commit()
-
-        posted = False
-        try:
-            command_bus.dispatch(PostJournalEntryCommand(
-                entry_id=entry_id,
-                posted_by=current_user["username"],
-                force=True,
-            ))
-            posted = True
-        except Exception as e:
-            logger.error(f"Error posting closing entry: {e}", exc_info=True)
-            return ApiResponse(
-                success=False,
-                message=f"فشل ترحيل قيد الإقفال: {str(e)}",
-                data={"entry_id": entry_id, "is_posted": False},
-            )
-
-        with bootstrap.uow() as uow:
             uow.session.execute(
                 text("UPDATE fiscal_periods SET is_closed = TRUE, closed_at = now(), closed_by = :by "
                      "WHERE fiscal_year_id::text = :fyid AND is_closed = FALSE"),
-                {"by": current_user["username"], "fyid": str(period["fiscal_year_id"])},
+                {"by": username, "fyid": str(period["fiscal_year_id"])},
             )
             uow.session.execute(
                 text("UPDATE fiscal_years SET status = 'closed', closed_at = now(), closed_by = :by "
                      "WHERE id::text = :fyid"),
-                {"by": current_user["username"], "fyid": str(period["fiscal_year_id"])},
+                {"by": username, "fyid": str(period["fiscal_year_id"])},
             )
-            uow.commit()
 
-        return ApiResponse(success=True, message="تم إقفال السنة المالية بنجاح",
-                           data={
-                               "period_id": period_id,
-                               "entry_id": entry_id,
-                               "is_posted": posted,
-                               "net_income": float(total_net),
-                               "entries_created": summary,
-                           })
+            # commit واحد: القيد + الدفتر + إقفال الفترة والسنة، أو لا شيء منها.
+            try:
+                uow.commit()
+            except IntegrityError as exc:
+                uow.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="قيد إقفال هذه السنة موجود مسبقاً — رُفض الإقفال المكرر",
+                ) from exc
+
+            return ApiResponse(
+                success=True,
+                message="تم إقفال السنة المالية بنجاح",
+                data={
+                    "period_id": period_id,
+                    "entry_id": entry_id,
+                    "journal_entry_id": entry_id,
+                    "entry_number": None,
+                    "is_posted": bool(entry.is_posted),
+                    "net_income": float(total_net),
+                    "entries_created": summary,
+                },
+            )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error closing fiscal year: {e}", exc_info=True)
-        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"فشل إقفال السنة المالية: {e}",
+        ) from e
 
 
 # =============================================================================
@@ -2420,73 +2622,85 @@ async def list_audit_log(
 
 @router.post("/api/opening-balances", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
 async def create_opening_balances(request: OpeningBalancesRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("accounting.post_entry")):
+    """ترحيل الأرصدة الافتتاحية — إنشاء + ترحيل في معاملة واحدة (ذرّية).
+
+    P0-1: لا ابتلاع للأخطاء ولا مسودة عالقة: إما قيد مُرحَّل واحد متوازن أو لا شيء.
+    P0-2: عملة واحدة لكل الأسطر بما فيها سطر الوساطة.
+    P0-3: منع التكرار داخل المعاملة + فهرس فريد جزئي على مستوى القاعدة.
+    """
     try:
         from sqlalchemy import text
-        from core.application.accounting.commands import CreateJournalEntryCommand, PostJournalEntryCommand
+        from sqlalchemy.exc import IntegrityError
+        from core.domain.accounting.entities import JournalEntry
 
-        with bootstrap.uow() as uow:
-            offset_code = _find_opening_offset_account(uow)
-        if not offset_code:
-            return ApiResponse(success=False, message="لا يوجد حساب للأرصدة الافتتاحية، قم بإنشاء حساب equity باسم 'أرصدة افتتاحية' أولاً")
-
-        total_credit_offset = sum(line.debit for line in request.lines)
-        total_debit_offset = sum(line.credit for line in request.lines)
-
-        lines = []
-        for line in request.lines:
-            if line.debit > 0:
-                lines.append({
-                    "account_code": line.account_code,
-                    "debit": line.debit,
-                    "currency": line.currency,
-                    "description": "رصيد افتتاحي",
-                })
-            if line.credit > 0:
-                lines.append({
-                    "account_code": line.account_code,
-                    "credit": line.credit,
-                    "currency": line.currency,
-                    "description": "رصيد افتتاحي",
-                })
-        if total_credit_offset > 0:
-            lines.append({"account_code": offset_code, "credit": total_credit_offset, "description": "مقابل الأرصدة الافتتاحية"})
-        if total_debit_offset > 0:
-            lines.append({"account_code": offset_code, "debit": total_debit_offset, "description": "مقابل الأرصدة الافتتاحية"})
-
-        command = CreateJournalEntryCommand(
-            date=request.opening_date,
-            description=request.notes or "ترحيل الأرصدة الافتتاحية",
-            lines=lines,
-            transaction_type="opening_balance",
-            reference_id="OPENING-BALANCE",
-            created_by=current_user["username"],
-        )
-        command_bus = bootstrap.container.resolve("command_bus")
-        created = command_bus.dispatch(command)
-        entry_id = _extract_entry_id(created)
-        if not entry_id:
-            return ApiResponse(success=False, message="فشل إنشاء قيد الأرصدة الافتتاحية")
-
-        with bootstrap.uow() as uow:
-            uow.session.execute(
-                text("UPDATE journal_entries SET transaction_type = 'opening_balance', reference = 'OPENING-BALANCE' "
-                     "WHERE id::text = :eid"),
-                {"eid": entry_id},
-            )
-            uow.commit()
-
-        posted = False
+        # العملة الموحَّدة تُحسم قبل أي لمسٍ لقاعدة البيانات.
         try:
-            command_bus.dispatch(PostJournalEntryCommand(entry_id=entry_id, posted_by=current_user["username"]))
-            posted = True
-        except Exception:
-            posted = False
+            currency = _resolve_opening_currency(request.lines)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
 
-        return ApiResponse(success=True, message="تم ترحيل الأرصدة الافتتاحية بنجاح",
-                           data={"entry_id": entry_id, "is_posted": posted})
+        with bootstrap.uow() as uow:
+            # P0-3: فحص التكرار داخل نفس المعاملة — قيد الأرصدة الافتتاحية واحد فقط.
+            existing = uow.session.execute(text(
+                "SELECT id FROM journal_entries "
+                "WHERE transaction_type = 'opening_balance' LIMIT 1"
+            )).scalar()
+            if existing is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"توجد أرصدة افتتاحية مُرحَّلة مسبقاً (قيد: {existing}) — لا يجوز ترحيلها مرتين",
+                )
+
+            offset_code = _find_opening_offset_account(uow)
+            if not offset_code:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="لا يوجد حساب للأرصدة الافتتاحية، قم بإنشاء حساب equity باسم 'أرصدة افتتاحية' أولاً",
+                )
+
+            entry = JournalEntry(
+                date=datetime.combine(request.opening_date, time.min).replace(tzinfo=timezone.utc),
+                description=request.notes or "ترحيل الأرصدة الافتتاحية",
+                lines=_build_opening_balance_lines(request.lines, offset_code, currency),
+                transaction_type="opening_balance",
+                reference="OPENING-BALANCE",
+                created_by=current_user["username"],
+            )
+
+            # نفس نسخة الـ uow: المحرّك Scoped، وحلّه داخل النطاق يعيد جلسته نفسها.
+            engine = bootstrap.container.resolve("posting_engine")
+            engine._uow = uow
+            result = engine.post(entry, current_user["username"], commit=False)
+            if not result or not result.success:
+                message = (getattr(result, "message", None) or "تعذّر ترحيل الأرصدة الافتتاحية")
+                errors = list(getattr(result, "errors", None) or [])
+                detail = message if not errors else f"{message} — {'; '.join(str(e) for e in errors)}"
+                uow.rollback()
+                raise HTTPException(status_code=_opening_posting_status(detail), detail=detail)
+
+            # commit واحد يُثبّت القيد وسجلات الدفتر معاً، أو يتراجع عنهما معاً.
+            try:
+                uow.commit()
+            except IntegrityError as exc:
+                uow.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="توجد أرصدة افتتاحية مُرحَّلة مسبقاً — رُفض الترحيل المكرر",
+                ) from exc
+
+            return ApiResponse(
+                success=True,
+                message="تم ترحيل الأرصدة الافتتاحية بنجاح",
+                data={"entry_id": str(entry.id), "is_posted": bool(entry.is_posted)},
+            )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error creating opening balances: {e}", exc_info=True)
-        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"فشل ترحيل الأرصدة الافتتاحية: {e}",
+        ) from e
 
 
 @router.get("/api/opening-balances", response_model=ApiResponse)

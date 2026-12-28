@@ -351,6 +351,10 @@ class InventoryAccountingIntegration:
                 )
                 
                 if not post_result.success:
+                    # فشل الترحيل ⇒ تراجع صريح قبل الخروج من نطاق الـ UoW.
+                    # الخروج بلا استثناء يُنفّذ commit()، فيُثبّت أي سجلات أستاذ
+                    # جزئية أنشأها المحرك قبل الفشل بلا قيد مُرحَّل (خطر قيد مزدوج).
+                    self._uow.rollback()
                     return StockIntegrationResult(
                         success=False,
                         message=f"Posting failed: {post_result.message}",
@@ -480,6 +484,7 @@ class InventoryAccountingIntegration:
                 )
                 
                 if not post_result.success:
+                    self._uow.rollback()  # تراجع صريح قبل الخروج من نطاق الـ UoW
                     return StockIntegrationResult(
                         success=False,
                         message=f"Posting failed: {post_result.message}",
@@ -616,6 +621,7 @@ class InventoryAccountingIntegration:
                 )
                 
                 if not post_result.success:
+                    self._uow.rollback()  # تراجع صريح قبل الخروج من نطاق الـ UoW
                     return StockIntegrationResult(
                         success=False,
                         message=f"Posting failed: {post_result.message}",
@@ -1131,6 +1137,7 @@ class InventoryAccountingIntegration:
                 post_result = self._posting_engine.post(entry, posted_by, skip_save=False)
                 
                 if not post_result.success:
+                    self._uow.rollback()  # تراجع صريح قبل الخروج من نطاق الـ UoW
                     return StockIntegrationResult(
                         success=False,
                         message=f"Posting failed: {post_result.message}",

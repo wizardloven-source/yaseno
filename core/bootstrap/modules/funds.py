@@ -53,7 +53,7 @@ class FundsModule(Module):
         container.register_transient(
             "create_fund_handler",
             "core.application.handlers.funds.CreateFundHandler",
-            dependencies=["uow"]
+            dependencies=["uow", "posting_engine"]
         )
         container.register_transient(
             "update_fund_handler",
