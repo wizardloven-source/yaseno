@@ -6,7 +6,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 from typing import Optional, List
 
-from sqlalchemy import String, Numeric, DateTime, Boolean, Text, Index
+from sqlalchemy import String, Numeric, DateTime, Boolean, Text, Index, CheckConstraint
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID, ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -82,6 +82,9 @@ class ProductModel(Base):
     )
     
     __table_args__ = (
+        # G1: كمية المخزون لا تكون سالبة أبداً — حرس على مستوى قاعدة البيانات
+        # (الطبقة التطبيقية ترفض السالب أيضاً؛ هذا خط الدفاع الأخير).
+        CheckConstraint("stock_quantity >= 0", name="chk_products_stock_non_negative"),
         Index("idx_products_code_active", "code", "is_active"),
         Index("idx_products_category", "category"),
         Index("idx_products_barcode", "barcode"),

@@ -22,6 +22,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
+from sqlalchemy.exc import IntegrityError
 
 from api_routers.shared import bootstrap, logger, ApiResponse, get_current_user
 from api_routers.shared.auth_deps import require_permission
@@ -89,6 +90,26 @@ def _parse_number(v: Optional[str]) -> Optional[Decimal]:
 
 def _parse_int(v: Optional[str]) -> Optional[int]:
     n = _parse_number(v)
+    if n is None:
+        return None
+    try:
+        return int(n)
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_non_negative_number(v: Optional[str], field: str = "") -> Optional[Decimal]:
+    """مثل ``_parse_number`` لكن يرفض السالب (المخزون/السعر/الضريبة لا تُكتب سالبة)."""
+    n = _parse_number(v)
+    if n is not None and n < 0:
+        label = f" {field}" if field else ""
+        raise ImportRowError(f"قيمة سالبة غير مسموحة في حقل{label}: {v}")
+    return n
+
+
+def _parse_non_negative_int(v: Optional[str], field: str = "") -> Optional[int]:
+    """مثل ``_parse_int`` لكن يرفض السالب."""
+    n = _parse_non_negative_number(v, field)
     if n is None:
         return None
     try:
@@ -170,6 +191,7 @@ ENTITY_ALIASES: Dict[str, Dict[str, List[str]]] = {
         "stock_quantity": ["stock_quantity", "stock", "quantity", "qty", "الكمية", "المخزون"],
         "low_stock_threshold": ["low_stock_threshold", "low stock", "threshold", "حد التنبيه"],
         "currency": ["currency", "العملة", "عملة"],
+        "location": ["location", "location_name", "warehouse", "store", "المخزن", "الموقع"],
     },
     "accounts": {
         "code": ["code", "account_code", "account code", "الكود", "الرمز", "كود الحساب"],
@@ -293,6 +315,55 @@ def _next_account_code(uow: Any, account_type: str) -> str:
 
 class ImportRowError(Exception):
     pass
+
+
+def _record_product_opening_stock(
+    product: Any,
+    values: Dict[str, str],
+    price: Optional[Decimal],
+    currency: str,
+    quantity: int,
+    username: str,
+) -> None:
+    """تسجيل الكمية الواردة في ملف الاستيراد **رصيداً افتتاحياً** عبر المعالج.
+
+    الرصيد الافتتاحي ليس رقماً يُكتب على بطاقة الصنف: هو حركة مخزون واردة
+    (``adjustment_in`` بمرجع ``opening_balance``) + قيد محاسبي متوازن
+    (مدين 1030 المخزون / دائن حساب افتتاحي) في معاملة واحدة. أي كتابة مباشرة
+    لـ``stock_quantity`` كانت تُنتج مخزوناً في الميزان بلا طرف مقابل.
+    """
+    from core.application.handlers.inventory.opening_stock_handler import (
+        InvalidOpeningStockError,
+        OpeningStockConflictError,
+    )
+    from core.application.inventory.commands import RecordOpeningStockCommand
+    from core.application.security.authorization import PermissionDeniedError
+
+    if price is None or Decimal(price) <= 0:
+        raise ImportRowError(
+            f"سعر الوحدة يجب أن يكون أكبر من صفر لتسجيل رصيد افتتاحي للكمية {quantity}"
+        )
+
+    # المعالج Transient يُحلّ داخل النطاق النشط (bootstrap.uow) فيشارك الجلسة نفسها.
+    handler = bootstrap.container.resolve("record_opening_stock_handler")
+    command = RecordOpeningStockCommand(
+        entity_type="product",
+        entity_id=str(product.id),
+        quantity=Decimal(str(quantity)),
+        unit_cost=Decimal(price),
+        currency=currency,
+        location=_clean(values.get("location")) or None,
+        notes="رصيد افتتاحي للمخزون من استيراد المنتجات",
+        created_by=username,
+    )
+    try:
+        handler.handle(command)
+    except PermissionDeniedError:
+        raise ImportRowError(
+            "تسجيل الرصيد الافتتاحي يتطلب صلاحية تعديل المسودات (modify_draft)"
+        )
+    except (OpeningStockConflictError, InvalidOpeningStockError) as e:
+        raise ImportRowError(f"تعذّر تسجيل الرصيد الافتتاحي للمخزون: {e}")
 
 
 def _split_branches(raw: Optional[str]) -> List[str]:
@@ -485,10 +556,10 @@ def _create_product(uow: Any, values: Dict[str, str], username: str, options: Di
     base_currency = options.get("base_currency") or BASE_CURRENCY_FALLBACK
     cc = _clean(values.get("currency"))
     currency = cc if cc and len(cc) == 3 else base_currency
-    price = _parse_number(values.get("unit_price"))
-    tax_rate = _parse_number(values.get("tax_rate"))
-    stock = _parse_int(values.get("stock_quantity"))
-    low = _parse_int(values.get("low_stock_threshold"))
+    price = _parse_non_negative_number(values.get("unit_price"), "سعر الوحدة")
+    tax_rate = _parse_non_negative_number(values.get("tax_rate"), "نسبة الضريبة")
+    stock = _parse_non_negative_int(values.get("stock_quantity"), "الكمية")
+    low = _parse_non_negative_int(values.get("low_stock_threshold"), "حد التنبيه")
 
     existing = uow.products.get_by_code(ProductCode(code)) if hasattr(uow.products, "get_by_code") else None
     if existing:
@@ -498,12 +569,18 @@ def _create_product(uow: Any, values: Dict[str, str], username: str, options: Di
         else:
             if not options.get("update_existing", True):
                 return f"تم تجاهل المنتج '{code}' (موجود مسبقاً)"
+            # الكمية لا تُكتب على بطاقة الصنف — الرصيد له مسار واحد: الرصيد الافتتاحي.
+            # منتج قائم قد يملك رصيداً مسجّلاً بمستندات، فالكتابة المباشرة تُفسده.
+            # يُرفض الصف قبل أي تعديل حتى لا يبقى تعديل جزئي على السعر/الضريبة.
+            if stock is not None and stock > 0:
+                raise ImportRowError(
+                    f"لا يمكن تعديل كمية المخزون للمنتج '{code}' بالاستيراد ({stock}): "
+                    "الكميات تُسجَّل عبر الرصيد الافتتاحي أو حركة مخزون"
+                )
             if price is not None:
                 existing.unit_price = Money(price, currency)
             if tax_rate is not None:
                 existing.tax_rate = tax_rate
-            if stock is not None:
-                existing.stock_quantity = stock
             if low is not None:
                 existing.low_stock_threshold = low
             desc = _clean(values.get("description"))
@@ -526,12 +603,16 @@ def _create_product(uow: Any, values: Dict[str, str], username: str, options: Di
         tax_rate=Decimal(tax_rate if tax_rate is not None else 0),
         description=_clean(values.get("description")),
         category=_clean(values.get("category")),
-        stock_quantity=stock if stock is not None else 0,
+        # الرصيد الافتتاحي يُسجَّل بعد الإنشاء كحركة + قيد، لا كرقم على البطاقة
+        stock_quantity=0,
         low_stock_threshold=low if low is not None else 10,
         created_by=username,
     )
     uow.products.save(product)
     uow.commit()
+    if stock is not None and stock > 0:
+        _record_product_opening_stock(product, values, price, currency, stock, username)
+        return f"تم إنشاء المنتج '{code}' وتسجيل رصيد افتتاحي بمقدار {stock}"
     return f"تم إنشاء المنتج '{code}'"
 
 
@@ -868,6 +949,14 @@ async def import_entity(
                 success += 1
             except ImportRowError as e:
                 results.append({"row": header_index + idx + 2, "ok": False, "message": str(e)})
+                failed += 1
+            except IntegrityError as e:
+                logger.debug(f"import row {idx} integrity conflict: {type(e).__name__}")
+                results.append({
+                    "row": header_index + idx + 2,
+                    "ok": False,
+                    "message": "صف مرفوض: ينتهك قيداً فريداً في قاعدة البيانات (قيمة مكررة)",
+                })
                 failed += 1
             except Exception as e:
                 logger.debug(f"import row {idx} failed: {e}")
