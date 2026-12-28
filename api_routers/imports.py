@@ -12,6 +12,12 @@ Import Center Router - مركز استيراد Excel
 - الأسماء الناقصة تُولَّد تلقائياً.
 - تفاصيل غير موجودة تأخذ قيماً افتراضية (العملة الأساسية، الدولة...).
 - كل صف مستقل: فشل صف لا يوقف بقية الصفوف، وتُجمَع النتائج لكل صف.
+
+تنبيه تكرار اسم المنتج (P2):
+- صف منتج بلا كود صريح واسمه يطابق منتجاً قائماً كان يُنشئ منتجاً ثانياً
+  بكود مولَّد بلا أي إشعار. الآن يُضاف ``warnings`` إلى نتيجة الصف نفسه
+  (``{"row", "ok": True, "message", "warnings": [...]}``) ويبقى HTTP 200
+  وعقد الرد كما هو. لا يُمنع الصف: الكود الصريح هو ما يحدّد التحديث.
 """
 
 import io
@@ -317,6 +323,11 @@ class ImportRowError(Exception):
     pass
 
 
+# P2: تنبيهات الصف. تُجمع هنا أثناء تنفيذ المستورد ثم يستهلكها الراوتر ويضعها
+# في نتيجة الصف نفسه (warnings) — بلا أي تغيير في عقد الرد الحالي.
+_ROW_WARNINGS: List[str] = []
+
+
 def _record_product_opening_stock(
     product: Any,
     values: Dict[str, str],
@@ -541,12 +552,38 @@ def _create_supplier(uow: Any, values: Dict[str, str], username: str, options: D
     return f"تم إنشاء المورد '{code}'"
 
 
+def _existing_product_by_name(uow: Any, name: str) -> Optional[Dict[str, str]]:
+    """أول منتج قائم يطابق الاسم (بعد التطبيع) أو None.
+
+    الاستعلام مقصور على جدول المنتجات ومحمي بـ try/except: أي فشل في القراءة
+    لا يجوز أن يُسقط صف استيراد كان ينجح قبل هذا الفحص.
+    """
+    key = _norm_header(name)
+    if not key:
+        return None
+    try:
+        from sqlalchemy import select
+        from core.infrastructure.db.models.product_model import ProductModel
+
+        rows = uow.session.execute(
+            select(ProductModel.code, ProductModel.name).limit(2000)
+        ).all()
+    except Exception as e:
+        logger.warning(f"duplicate product name scan failed: {e}")
+        return None
+    for code, existing_name in rows:
+        if existing_name and _norm_header(str(existing_name)) == key:
+            return {"code": str(code), "name": str(existing_name)}
+    return None
+
+
 def _create_product(uow: Any, values: Dict[str, str], username: str, options: Dict[str, Any]) -> str:
     from core.domain.products.entities import Product
     from core.domain.products.value_objects import ProductCode
     from core.domain.shared.value_objects import Money
 
     code = _clean(values.get("code"))
+    explicit_code = code is not None and len(code) >= 1
     if code is None or len(code) < 1:
         code = _safe_next_code(uow, "products", "P")
     name = _clean(values.get("name"))
@@ -595,6 +632,18 @@ def _create_product(uow: Any, values: Dict[str, str], username: str, options: Di
             uow.products.save(existing)
             uow.commit()
             return f"تم تحديث المنتج '{code}'"
+
+    # P2: كشف «التكرار الصامت» — صفٌّ بلا كود صريح واسمٌ يطابق منتجاً قائماً
+    # كان يُنشئ منتجاً ثانياً بكود مولَّد (P00003) بلا أي إشعار. لا نمنع الصف
+    # (التوافق الخلفي: الاستيراد ينجح دائماً) لكن نُظهر تحذيراً صريحاً في نتيجته.
+    if not explicit_code:
+        duplicate = _existing_product_by_name(uow, name)
+        if duplicate is not None:
+            _ROW_WARNINGS.append(
+                f"يوجد منتج قائم بالاسم نفسه '{duplicate['name']}' (كود: {duplicate['code']}) — "
+                f"أُنشئ المنتج '{code}' بكود جديد. مرّر عمود الكود في الملف لتحديث المنتج القائم "
+                "بدلاً من إنشاء نسخة مكررة."
+            )
 
     product = Product.create(
         code=ProductCode(code),
@@ -941,11 +990,20 @@ async def import_entity(
                     if 0 <= col < len(row):
                         values[field] = row[col]
                 with bootstrap.uow() as uow:
+                    _ROW_WARNINGS.clear()
                     if entity in UOW_ENTITIES:
                         message = IMPORTERS[entity](uow, values, username, options_data)
                     else:
                         message = IMPORTERS[entity](command_bus, uow, values, username, options_data)
-                results.append({"row": header_index + idx + 2, "ok": True, "message": message})
+                    warnings = list(_ROW_WARNINGS)
+                row_result: Dict[str, Any] = {
+                    "row": header_index + idx + 2,
+                    "ok": True,
+                    "message": message,
+                }
+                if warnings:
+                    row_result["warnings"] = warnings
+                results.append(row_result)
                 success += 1
             except ImportRowError as e:
                 results.append({"row": header_index + idx + 2, "ok": False, "message": str(e)})

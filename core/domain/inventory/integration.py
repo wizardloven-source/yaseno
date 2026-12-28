@@ -307,11 +307,22 @@ class InventoryAccountingIntegration:
                     currency=request.currency
                 )
                 
-                if not cogs_result.get('success', False):
+                # P2: الفحص بالهوية لا بالصدق — أي نتيجة لا تحمل ``success: True``
+                # صريحاً (بما فيها ``False`` أو قاموس بلا المفتاح) تُعدّ فشلاً،
+                # ويُمنع الوصول إلى ``cogs_amount`` قبل التأكد من وجوده.
+                if cogs_result.get('success') is not True:
+                    reason = cogs_result.get('error') or 'Unknown error'
                     return StockIntegrationResult(
                         success=False,
-                        message=f"COGS calculation failed: {cogs_result.get('error', 'Unknown error')}",
-                        errors=[cogs_result.get('error', 'Unknown error')]
+                        message=f"COGS calculation failed: {reason}",
+                        errors=[reason]
+                    )
+
+                if cogs_result.get('cogs_amount') is None:
+                    return StockIntegrationResult(
+                        success=False,
+                        message="COGS calculation failed: cogs_amount missing",
+                        errors=["cogs_amount missing"]
                     )
                 
                 cogs_amount = cogs_result['cogs_amount']
@@ -702,6 +713,13 @@ class InventoryAccountingIntegration:
         
         Returns:
             Dict[str, Any]: نتيجة الحساب
+
+        عقد النتيجة (P2) — يلتزم به كل مسار في هذه الدالة:
+        - نجاح: ``{"success": True, "cogs_amount": Decimal, "method": str, ...}``
+        - فشل:  ``{"success": False, "error": str}``
+        المستدعي (``process_sale``) يفحص ``success`` ويتوقف عند غير ``True``
+        برسالة ``COGS calculation failed``؛ لذلك لا يجوز لأي مسار جديد أن يعيد
+        قاموساً بلا ``success`` أو أن يبتلع فشلاً بوصفه نجاحاً.
         """
         entity = EntityId("product", str(product.id.value))
         

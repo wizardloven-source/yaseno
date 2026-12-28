@@ -2281,6 +2281,19 @@ async def close_fiscal_year(period_id: str, request: CloseYearRequest, current_u
             year_start = year_start.date() if hasattr(year_start, "date") else year_start
             year_end = year_end.date() if hasattr(year_end, "date") else year_end
 
+            # P2: حراسة تاريخ النهاية — لا تُقفل سنة مالية لم ينتهِ تاريخ نهايتها
+            # بعد. الإقفال المبكر كان يُرحّل قيد إقفال بتاريخ مستقبلي (year_end)
+            # فيُقفل سنة بلا بياناتها الكاملة، ويكسر تسلسل الفترات اللاحقة.
+            today = datetime.now(timezone.utc).date()
+            if year_end > today:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        f"لا يمكن إقفال السنة المالية {year['code']} قبل انتهاء تاريخ نهايتها "
+                        f"({year_end.isoformat()}). تاريخ اليوم: {today.isoformat()}"
+                    ),
+                )
+
             rev_rows = uow.session.execute(text(
                 "SELECT a.code, COALESCE(SUM(l.credit_amount), 0) AS credit, "
                 "COALESCE(SUM(l.debit_amount), 0) AS debit "

@@ -532,6 +532,13 @@ class PostingEngine:
             try:
                 self._uow.commit()
             except Exception as e:
+                # G4: التراجع صراحةً عند فشل الـ commit — الجلسة قد تبقى في حالة
+                # معاملة فاشلة (aborted transaction)، فتُفسد كل طلب لاحق يعيد
+                # استخدامها. التراجع هنا إجباري قبل إعادة الفشل للمستدعي.
+                try:
+                    self._uow.rollback()
+                except Exception as rollback_error:  # pragma: no cover - دفاع مزدوج
+                    logger.error(f"Rollback after commit failure also failed: {rollback_error}")
                 return PostingResult(
                     success=False,
                     entry_id=str(entry.id),
