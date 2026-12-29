@@ -176,6 +176,11 @@ class AuditRecord:
     changes: Optional[Dict[str, Any]] = None
     ip_address: Optional[str] = None
     user_agent: Optional[str] = None
+    # حقول P2 (هجرة m508) — السجل ملحق فقط. optional حتى لا تنكسر أي بنية
+    # قائمة تُنشئ AuditRecord بمواضعها القديمة.
+    actor_id: Optional[str] = None
+    action: Optional[str] = None
+    request_id: Optional[str] = None
 
 
 # ==============================================================================
@@ -589,8 +594,13 @@ class IAuditRepository(ABC):
     def log_operation(
         self, operation: str, entity_type: str, entity_id: str, performed_by: str,
         old_state: Optional[Dict] = None, new_state: Optional[Dict] = None, changes: Optional[Dict] = None,
-        ip_address: Optional[str] = None, user_agent: Optional[str] = None
+        ip_address: Optional[str] = None, user_agent: Optional[str] = None,
+        action: Optional[str] = None, request_id: Optional[str] = None
     ) -> None:
+        """كتابة سجل تدقيق **ملحق فقط** (هجرة m508).
+
+        ``action`` و``request_id`` اختياريان — النمط التاريخي بلا تغيير.
+        """
         pass
         
     @abstractmethod

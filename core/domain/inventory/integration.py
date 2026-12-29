@@ -289,8 +289,13 @@ class InventoryAccountingIntegration:
                     )
                 
                 # 2. التحقق من كفاية المخزون
+                # ⚠️ بقفل صفوف (SELECT … FOR UPDATE): الفحص هنا والقيد أدناه
+                # داخل المعاملة نفسها، وبلا قفل يمرّ طلبان متزامنان بالفعل
+                # «الكمية تكفي» ثم يُنتجان رصيداً سالباً (P1-1 / P2).
                 entity = EntityId("product", str(product.id.value))
-                current_quantity = self._stock_service.get_current_quantity(entity)
+                current_quantity = self._stock_service.get_current_quantity(
+                    entity, for_update=True
+                )
                 
                 if current_quantity < request.quantity:
                     return StockIntegrationResult(
@@ -376,6 +381,8 @@ class InventoryAccountingIntegration:
                 self._stock_service._repo.save(movement)
                 
                 # 8. تحديث كمية المنتج (إذا كان مطلوباً)
+                # new_quantity مشتقّ من current_quantity المقفلة في الخطوة 2،
+                # فلا يعتمد على رصيد قُرئ بلا قفل.
                 new_quantity = current_quantity - request.quantity
                 if request.update_product:
                     product.update_stock(
@@ -506,8 +513,11 @@ class InventoryAccountingIntegration:
                 self._stock_service._repo.save(movement)
                 
                 # 6. تحديث كمية المنتج (إذا كان مطلوباً)
+                # قفل صفوف الكيان داخل المعاملة نفسها (P1-1 / P2) حتى لا
+                # تُحسب الكمية الجديدة من قراءة متسخة تحت التزامن.
                 current_quantity = self._stock_service.get_current_quantity(
-                    EntityId("product", str(product.id.value))
+                    EntityId("product", str(product.id.value)),
+                    for_update=True
                 )
                 new_quantity = current_quantity + request.quantity
                 
@@ -597,6 +607,29 @@ class InventoryAccountingIntegration:
                     if request.quantity > 0
                     else StockMovementType.ADJUSTMENT_OUT
                 )
+
+                # 2أ. كفاية المخزون للتعديل السالب — بقفل صفوف داخل المعاملة.
+                # حارس دفاعي: ``validate()`` يرفض الكميات غير الموجبة اليوم، فهذا
+                # الفرع غير قابل للوصول من المسار الحالي؛ لكن حين يُفتح التعديل
+                # السالب (تسوية جرد بالنقص) لا يجوز أن يُرحَّل رصيد سالب بلا
+                # اعتراض كما كان الحال حين ``update_product=False``.
+                if movement_type is StockMovementType.ADJUSTMENT_OUT:
+                    available = self._stock_service.get_current_quantity(
+                        EntityId("product", str(product.id.value)),
+                        for_update=True
+                    )
+                    if available < abs(request.quantity):
+                        return StockIntegrationResult(
+                            success=False,
+                            message=(
+                                f"Insufficient stock for adjustment: "
+                                f"{available} < {abs(request.quantity)}"
+                            ),
+                            errors=[
+                                f"Insufficient stock for adjustment: "
+                                f"{available} < {abs(request.quantity)}"
+                            ]
+                        )
                 
                 # 3. إنشاء حركة مخزون
                 movement = self._create_stock_movement(
@@ -643,8 +676,10 @@ class InventoryAccountingIntegration:
                 self._stock_service._repo.save(movement)
                 
                 # 7. تحديث كمية المنتج (إذا كان مطلوباً)
+                # قفل صفوف الكيان داخل المعاملة نفسها (P1-1 / P2).
                 current_quantity = self._stock_service.get_current_quantity(
-                    EntityId("product", str(product.id.value))
+                    EntityId("product", str(product.id.value)),
+                    for_update=True
                 )
                 new_quantity = current_quantity + request.quantity
                 

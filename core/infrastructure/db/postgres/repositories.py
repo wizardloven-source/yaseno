@@ -969,9 +969,22 @@ class PostgresAuditRepository(IAuditRepository):
         self, operation: str, entity_type: str, entity_id: str, performed_by: str,
         old_state: Optional[Dict] = None, new_state: Optional[Dict] = None,
         changes: Optional[Dict] = None, ip_address: Optional[str] = None,
-        user_agent: Optional[str] = None
+        user_agent: Optional[str] = None,
+        action: Optional[str] = None, request_id: Optional[str] = None
     ) -> None:
-        """Log an audit operation."""
+        """Log an audit operation.
+
+        السجل **ملحق فقط** (P2): لا يُعدَّل ولا يُحذَف بعد كتابته — يحرسه
+        التريغر ``trg_audit_logs_append_only`` (هجرة ``m508``). الأعمدة
+        الجديدة (``actor_id``, ``action``, ``before_json``, ``after_json``,
+        ``request_id``, ``timestamp``) تُملأ مع الحقول القديمة في السجل نفسه.
+
+        ⚠️ ``datetime.utcnow()`` كان يُنتج وقتاً **بلا منطقة زمنية** يُقارَن
+        لاحقاً بعمود ``timestamptz`` ⇒ ``from_date``/``to_date`` في
+        ``get_audit_trail`` تنحرف بعدد ساعات فرق المنطقة. الحل:
+        ``datetime.now(timezone.utc)``.
+        """
+        now = datetime.now(timezone.utc)
         log = AuditLogModel(
             operation=operation,
             entity_type=entity_type,
@@ -982,7 +995,13 @@ class PostgresAuditRepository(IAuditRepository):
             changes=changes,
             ip_address=ip_address,
             user_agent=user_agent,
-            created_at=datetime.utcnow()
+            created_at=now,
+            actor_id=performed_by,
+            action=action or operation,
+            before_json=old_state,
+            after_json=new_state,
+            request_id=request_id,
+            timestamp=now,
         )
         self._session.add(log)
     

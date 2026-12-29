@@ -1589,6 +1589,9 @@ class Bootstrap:
                     from core.infrastructure.db.migrations.m507_performance_indexes import (
                         ensure_performance_indexes_schema,
                     )
+                    from core.infrastructure.db.migrations.m508_audit_append_only import (
+                        ensure_audit_append_only_schema,
+                    )
                     from sqlalchemy import text
 
                     with self._session_factory.create_session() as uow_session:
@@ -1665,6 +1668,12 @@ class Bootstrap:
                         # M5.07 فهارس مركّبة لمسارات الاستعلام الساخنة (P1-1):
                         # إضافية فقط وآمنة، لا تُسقط أي فهرس قائم.
                         ensure_performance_indexes_schema(uow_session)
+                        uow_session.commit()
+
+                        # M5.08 سجل تدقيق ملحق فقط (P2): أعمدة مساندة + تريغر
+                        # يمنع UPDATE/DELETE على audit_logs. لا يمسّ الأعمدة
+                        # القائمة التي تقرؤها /api/audit وواجهة Flutter.
+                        ensure_audit_append_only_schema(uow_session)
                         uow_session.commit()
                     print(
                         "\n[MT] M3.5/3.7/3.8/3.10 + M5.00/5.01/5.02/5.03 raw schema "

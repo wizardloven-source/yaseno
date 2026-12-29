@@ -351,11 +351,25 @@ class AuditLogModel(Base):
     user_agent: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time, nullable=False, index=True)
+
+    # ── حقول P2 (هجرة m508): سجل ملحق فقط ولا يُعدَّل ولا يُحذَف ──────────
+    # إضافية تماماً: الأعمدة القائمة أعلاه لم يُمسّ اسمها ولا نوعها لأن
+    # /api/audit وواجهة Flutter تقرؤها. كلها nullable لتُملأ تدريجياً.
+    actor_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    action: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    before_json: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    after_json: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    timestamp: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), default=current_utc_time, nullable=True
+    )
     
     __table_args__ = (
         Index("idx_audit_entity", "entity_type", "entity_id"),
         Index("idx_audit_user_time", "user_id", "created_at"),
         Index("idx_audit_operation_time", "operation", "created_at"),
+        Index("idx_audit_request_id", "request_id"),
+        Index("idx_audit_actor_time", "actor_id", "created_at"),
     )
     
     def __repr__(self) -> str:
