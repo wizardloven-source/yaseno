@@ -144,7 +144,10 @@ class AppTable<T> extends StatelessWidget {
                 waitDuration: const Duration(milliseconds: 500),
                 child: Text(
                   col.label,
-                  textAlign: col.numeric ? TextAlign.left : TextAlign.right,
+                  // `end`/`start` بدل `left`/`right` الفيزيائيين: تُحسب من اتجاه
+                  // الشجرة (RTL عربية) فيبقى الرقم في الطرف المقابل للعنوان
+                  // تلقائياً إن تغيّر الاتجاه دون تعديل الجدول.
+                  textAlign: col.numeric ? TextAlign.end : TextAlign.start,
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
                   style: AppTextStyles.tableHeaderFor(context),
@@ -234,7 +237,11 @@ class AppTable<T> extends StatelessWidget {
     final inner = Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppDimens.s3),
       child: Align(
-        alignment: col.numeric ? Alignment.centerLeft : Alignment.centerRight,
+        // `AlignmentDirectional` لا `Alignment`: المحاذاة تُشتقّ من اتجاه
+        // الشجرة، فتبقى الأعمدة الرقمية على الطرف المقابل للنص في RTL وLTR.
+        alignment: col.numeric
+            ? AlignmentDirectional.centerEnd
+            : AlignmentDirectional.centerStart,
         child: child,
       ),
     );
@@ -300,7 +307,9 @@ class _AppTableRowState<T> extends State<_AppTableRow<T>> {
           SizedBox(
             width: 88,
             child: Align(
-              alignment: Alignment.centerLeft,
+              // اتجاهيّ لا فيزيائي: أزرار الصفّ (تعديل/حذف) تلتصق بآخر السطر
+              // في العربية وبآخره في الإنجليزية — لا بـ«يسار» الشاشة.
+              alignment: AlignmentDirectional.centerEnd,
               child: widget.trailingBuilder!(widget.row),
             ),
           ),
@@ -343,7 +352,11 @@ class _AppTableRowState<T> extends State<_AppTableRow<T>> {
     final inner = Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppDimens.s3),
       child: Align(
-        alignment: col.numeric ? Alignment.centerLeft : Alignment.centerRight,
+        // `AlignmentDirectional` لا `Alignment`: المحاذاة تُشتقّ من اتجاه
+        // الشجرة، فتبقى الأعمدة الرقمية على الطرف المقابل للنص في RTL وLTR.
+        alignment: col.numeric
+            ? AlignmentDirectional.centerEnd
+            : AlignmentDirectional.centerStart,
         child: child,
       ),
     );

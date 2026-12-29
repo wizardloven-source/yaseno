@@ -904,7 +904,8 @@ class _PosCartScreenState extends State<PosCartScreen> {
                   if (isOut || isLow)
                     Flexible(
                       child: Container(
-                        margin: const EdgeInsets.only(right: 4),
+                        margin:
+                            const EdgeInsetsDirectional.only(start: 4),
                         padding: const EdgeInsets.symmetric(
                             horizontal: 5, vertical: 1),
                         decoration: BoxDecoration(

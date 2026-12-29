@@ -68,4 +68,30 @@ class PrintDispatch {
     );
     return false;
   }
+
+  /// إرسال مباشر إلى طابعة مُختارة صراحةً من المستخدم (حوار اختيار الطابعة).
+  ///
+  /// يختلف عن [send] بأنه لا يبحث عن الطابعة في القائمة المحفوظة ولا يرجع
+  /// إلى حوار النظام عند الفشل: الطابعة هنا نتيجة اختيارٍ في هذه اللحظة،
+  /// والفشل يُرفع للمستدعي ليُبلَّغ عنه بدل فتح حوار مفاجئ.
+  static Future<bool> sendTo({
+    required List<int> bytes,
+    required String documentName,
+    required String printerName,
+  }) async {
+    final payload = Uint8List.fromList(bytes);
+    final wanted = printerName.trim();
+    final printers = await Printing.listPrinters();
+    for (final printer in printers) {
+      if (printer.name.trim() == wanted) {
+        await Printing.directPrintPdf(
+          printer: printer,
+          name: documentName,
+          onLayout: (_) async => payload,
+        );
+        return true;
+      }
+    }
+    return false;
+  }
 }

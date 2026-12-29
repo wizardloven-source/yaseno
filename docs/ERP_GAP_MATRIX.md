@@ -59,3 +59,22 @@ Legend: **YES** = proven implemented and correct · **PARTIAL** = real code exis
 | Budgets vs actual | PARTIAL | Reads journal_lines (reports.py:521-528) |
 | Approval workflow | PARTIAL | `core/domain/workflow/` exists; integration to financial docs unproven |
 | Audit trail | NO | Effectively unwritten |
+| Background jobs / scheduling | PARTIAL | `core/application/jobs/manager.py` runs maintenance at boot only (`core/bootstrap/startup.py`) — no persistent scheduler, no job table |
+
+## 4. Phase Delta — what P1–P5 closed or moved
+
+The baseline above is the audit at `c34bf93`. Five hardening commits landed
+afterwards; each is reviewable on its own. See `docs/CHANGELOG.md` for the full
+Arabic record.
+
+| Phase | Commit | Closed in this phase | Still open |
+|---|---|---|---|
+| P1 | `dcedd60` | Stock race (FOR UPDATE + lock scope); over-issue guard moved into the service; SQL pagination; composite indexes | Negative-stock guard still has a bypass via the partial-issue path |
+| P2 | `f0bb81a` | Audit trail is now written from the integration path; table is append-only via a DB guard; `FOR UPDATE` on the documents being posted | Legacy audit shape vs. the two historical schemas; no WHY field |
+| P3 | `9547e3d` | Real tax report (was a stub); FX revaluation in one transaction; stored fund rate | Cross-currency rate still defaults to `1` when no rate is stored |
+| P4 | `5ba1f8a` | Bank-reconciliation tables (`m509`); atomic schema bootstrap; period close in one transaction (API path); background job manager at boot | `ClosePeriodHandler` (command bus, `core/application/accounting/handlers.py`) does **not** call `bind_transaction`; jobs have no persistent scheduler |
+| P5 | this commit | Root `Directionality` + locale from settings; directional alignment; single print gateway (`PrintDispatch`); one version line (`3.0.0`) | English UI still disabled — no `l10n` string files, so the `en` segment stays `enabled: false` by design |
+
+Nothing in P1–P5 claims the **NO** cells of §1–§3 are resolved: financial
+statements, subledger↔GL reconciliation, 3-way match, and goods-receipt
+documents remain unimplemented.

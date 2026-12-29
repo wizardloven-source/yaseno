@@ -118,10 +118,10 @@ class _AssetsScreenState extends State<AssetsScreen> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => Padding(
-          padding: EdgeInsets.only(
+          padding: EdgeInsetsDirectional.only(
             bottom: MediaQuery.of(ctx).viewInsets.bottom,
-            left: 16,
-            right: 16,
+            start: 16,
+            end: 16,
             top: 16,
           ),
           child: SingleChildScrollView(

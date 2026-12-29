@@ -333,9 +333,11 @@ class _RolesScreenState extends State<RolesScreen> {
                                   .copyWith(dividerColor: Colors.transparent),
                               child: ExpansionTile(
                                 tilePadding: EdgeInsets.zero,
-                                childrenPadding: const EdgeInsets.only(
-                                  right: AppDimens.s2,
-                                  left: AppDimens.s2,
+                                childrenPadding: const EdgeInsetsDirectional.only(
+                                  // متساويان ⇒ لا فرق بصرياً، لكن الاتجاهيّ
+                                  // يمنع عودة الفيزيائي عند تعديل أحدهما لاحقاً.
+                                  start: AppDimens.s2,
+                                  end: AppDimens.s2,
                                   bottom: AppDimens.s1,
                                 ),
                                 title: Text(

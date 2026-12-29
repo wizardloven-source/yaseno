@@ -27,7 +27,8 @@ Future<void> _adoptServerTheme(ThemeProvider themeProvider) async {
   // لا نعود مبكراً إن كان الوضع محلياً فقط: تفضيل التباين العالي يُستورد
   // مستقلاً، وقد لا يكون محفوظاً على هذا الجهاز بعد.
   if (themeProvider.hasLocalModePreference &&
-      themeProvider.hasLocalHighContrastPreference) {
+      themeProvider.hasLocalHighContrastPreference &&
+      themeProvider.hasLocalLanguagePreference) {
     return;
   }
   try {
@@ -50,6 +51,16 @@ Future<void> _adoptServerTheme(ThemeProvider themeProvider) async {
     if (value.isNotEmpty) await themeProvider.adoptServerMode(value);
     final hc = pick('ui_high_contrast').trim();
     if (hc.isNotEmpty) await themeProvider.adoptServerHighContrast(hc);
+    // لغة الواجهة قد تصل في `advanced.ui_language` (كما يرسلها settings_screen)
+    // أو داخل كتلة `ui` (نقطة `/api/settings/ui`) — نقرأ الاثنين.
+    final ui = data['ui'] is Map
+        ? Map<String, dynamic>.from(data['ui'] as Map)
+        : const <String, dynamic>{};
+    final lang = (pick('ui_language').trim().isNotEmpty
+            ? pick('ui_language')
+            : '${ui['language'] ?? ''}')
+        .trim();
+    if (lang.isNotEmpty) await themeProvider.adoptServerLanguage(lang);
   } catch (e) {
     ErrorLogger.log('ThemeSync', e, StackTrace.current);
   }
@@ -82,6 +93,13 @@ Future<void> main() async {
     final authProvider = AuthProvider();
     final themeProvider = ThemeProvider();
     await themeProvider.load();
+    // اللغة المحفوظة على الخادم تُجلب قبل أول إطار إن لم يكن على الجهاز
+    // تفضيل محلي، فلا تومض الواجهة بلغة ثم تُبدَّل.
+    if (!themeProvider.hasLocalLanguagePreference &&
+        ApiClient().isAuthenticated) {
+      final lang = await OnboardingService.instance.fetchLanguage();
+      await themeProvider.adoptServerLanguage(lang);
+    }
     if (ApiClient().isAuthenticated) {
       await authProvider.loadCurrentUser();
       await _adoptServerTheme(themeProvider);
@@ -110,7 +128,10 @@ class MyApp extends StatelessWidget {
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) => MaterialApp.router(
           title: 'YAseen ERP',
-          locale: const Locale('ar'),
+          // اللغة مصدرها `ThemeProvider` (محفوظة محلياً ومتزامنة عبر
+          // `settings.ui.language`) لا ثابتاً في الشيفرة، فيكفي تبديلها من
+          // الإعدادات ليُعاد بناء التطبيق باللغة والاتجاه الجديدين.
+          locale: themeProvider.locale,
           supportedLocales: const [Locale('ar'), Locale('en')],
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
@@ -140,23 +161,30 @@ class MyApp extends StatelessWidget {
               extensions.add(existing);
             }
             extensions.add(hc);
-            return MediaQuery(
-              data: mq.copyWith(
-                textScaler: TextScaler.linear(themeProvider.fontScale),
-                disableAnimations: !themeProvider.animationsEnabled,
-              ),
-              child: Theme(
-                data: themed
-                    .copyWith(
-                      textTheme: themed.textTheme
-                          .apply(fontFamily: themeProvider.fontFamily),
-                      primaryTextTheme: themed.primaryTextTheme
-                          .apply(fontFamily: themeProvider.fontFamily),
-                    )
-                    // يُحقَن هنا لا في AppTheme لأن السمتين ثابتتان؛ كل
-                    // مساعدات AppColors.*For(context) تقرأه من Theme.of.
-                    .copyWith(extensions: extensions),
-                child: child ?? const SizedBox.shrink(),
+            // اتجاه الشجرة يُثبَّت هنا مرة واحدة بدل تغليف كل شاشة على حدة
+            // بـ`Directionality`؛ اللغة العربية وحدها مدعومة حالياً فالاتجاه
+            // rtl دائماً، والاشتقاق من `locale` يبقي الباب مفتوحاً للغات LTR.
+            final rtl = themeProvider.language == 'ar';
+            return Directionality(
+              textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+              child: MediaQuery(
+                data: mq.copyWith(
+                  textScaler: TextScaler.linear(themeProvider.fontScale),
+                  disableAnimations: !themeProvider.animationsEnabled,
+                ),
+                child: Theme(
+                  data: themed
+                      .copyWith(
+                        textTheme: themed.textTheme
+                            .apply(fontFamily: themeProvider.fontFamily),
+                        primaryTextTheme: themed.primaryTextTheme
+                            .apply(fontFamily: themeProvider.fontFamily),
+                      )
+                      // يُحقَن هنا لا في AppTheme لأن السمتين ثابتتان؛ كل
+                      // مساعدات AppColors.*For(context) تقرأه من Theme.of.
+                      .copyWith(extensions: extensions),
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             );
           },

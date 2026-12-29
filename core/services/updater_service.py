@@ -50,7 +50,12 @@ from core import paths as rt
 # الإصدار الحالي للتطبيق
 # =============================================================================
 #: إصدار التطبيق الحالي. يقرأ من متغير البيئة ``YASEEN_APP_VERSION`` إن وُجد
-APP_VERSION: str = (os.getenv("YASEEN_APP_VERSION") or "1.1.0").strip()
+#: الثابت هنا كان ``1.1.0`` بينما الخادم والمثبّت على ``3.0.0``، فكان فحص
+#: التحديث يقارن إصداراً لا يطابق ما يراه المستخدم. المواضع الأربعة اليوم على
+#: الرقم نفسه: هذا الملف، ``api_routers/shared/config.py``،
+#: ``tools/build_installer.py``، و``installer/YAseenERP.iss`` (وفي الواجهة
+#: ``frontend/lib/utils/app_version.dart``).
+APP_VERSION: str = (os.getenv("YASEEN_APP_VERSION") or "3.0.0").strip()
 
 #: تاريخ بناء هذا الإصدار (ثابت مقصود: لا يتغيّر بتغيّر وقت التشغيل)
 BUILD_DATE: str = (os.getenv("YASEEN_BUILD_DATE") or "2026-12-02").strip()

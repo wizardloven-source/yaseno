@@ -216,9 +216,10 @@ class _MainShellState extends State<MainShell> {
         barrierLabel: 'إجراءات سريعة',
         transitionDuration: const Duration(milliseconds: 200),
         pageBuilder: (ctx, a1, a2) => Align(
-          alignment: Alignment.bottomRight,
+          // اتجاهيّ: لوحة الإشعارات تنبت من الزاوية السفلى في نهاية السطر.
+          alignment: AlignmentDirectional.bottomEnd,
           child: Padding(
-            padding: const EdgeInsets.only(right: 24, bottom: 88),
+            padding: const EdgeInsetsDirectional.only(end: 24, bottom: 88),
             child: Material(
               color: Colors.transparent,
               child: Container(

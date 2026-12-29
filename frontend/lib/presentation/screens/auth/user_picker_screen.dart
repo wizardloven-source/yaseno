@@ -20,6 +20,7 @@ import '../../../services/user_directory_service.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
 import '../../../theme/app_text_styles.dart';
+import '../../../utils/app_version.dart';
 import '../../widgets/app_widgets.dart';
 
 class UserPickerScreen extends StatefulWidget {
@@ -176,7 +177,7 @@ class _UserPickerScreenState extends State<UserPickerScreen> {
                     ),
                     const SizedBox(height: AppDimens.s1),
                     Text(
-                      'الإصدار 3.0.0',
+                      AppVersion.label,
                       style: AppTextStyles.bodySmall.copyWith(
                         color: AppColors.textMutedFor(context),
                       ),

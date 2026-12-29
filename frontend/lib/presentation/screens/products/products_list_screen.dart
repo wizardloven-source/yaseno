@@ -186,7 +186,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
         scrollDirection: Axis.horizontal,
         children: [
           Padding(
-            padding: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsetsDirectional.only(end: 6),
             child: FilterChip(
               label: const Text('الكل'),
               selected: _selectedCategory == null,
@@ -195,7 +195,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
             ),
           ),
           ..._categories.map((cat) => Padding(
-            padding: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsetsDirectional.only(end: 6),
             child: FilterChip(
               label: Text(cat),
               selected: _selectedCategory == cat,

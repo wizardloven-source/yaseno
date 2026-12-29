@@ -51,6 +51,7 @@ import '../../../services/branding_store.dart';
 import '../../../services/module_visibility.dart';
 import '../../../services/onboarding_service.dart';
 import '../../../services/pdf_invoice_service.dart';
+import '../../../services/print_dispatch.dart';
 import '../../../services/preset_service.dart';
 import '../../../services/system_update_service.dart';
 import '../../../theme/app_colors.dart';
@@ -773,9 +774,13 @@ class _SettingsScreenState extends State<SettingsScreen>
         options: _currentPrintOptions(),
       );
       if (!mounted) return;
-      await Printing.layoutPdf(
-        name: 'yaseen_preview_${DateTime.now().millisecondsSinceEpoch}.pdf',
-        onLayout: (format) async => bytes,
+      // المعاينة تمرّ عبر الأداة الموحّدة بلا إرسال مباشر: تبقى حواراً
+      // للمستخدم (`direct: false`) لكنها لا تُكرّر شيفرة `Printing` هنا.
+      await PrintDispatch.send(
+        bytes: bytes,
+        documentName:
+            'yaseen_preview_${DateTime.now().millisecondsSinceEpoch}.pdf',
+        direct: false,
       );
     } catch (e) {
       if (!mounted) return;
@@ -808,11 +813,22 @@ class _SettingsScreenState extends State<SettingsScreen>
         companyInfo: _company,
         options: _currentPrintOptions(),
       );
-      await Printing.directPrintPdf(
-        printer: printer,
-        name: 'yaseen_print_test.pdf',
-        onLayout: (format) async => bytes,
+      // الطباعة التجريبية تذهب إلى الطابعة التي اختارها المستخدم الآن — لا
+      // إلى «الطابعة الافتراضية» المحفوظة — لذا تُمرَّر باسمها صراحةً.
+      final sent = await PrintDispatch.sendTo(
+        bytes: bytes,
+        documentName: 'yaseen_print_test.pdf',
+        printerName: printer.name,
       );
+      if (!sent) {
+        // اختفت الطابعة بين الاختيار والإرسال: نُبلّغ بدل ادّعاء النجاح.
+        if (!mounted) return;
+        AppToast.warning(
+          context,
+          'الطابعة «${printer.name}» لم تعد متاحة',
+        );
+        return;
+      }
       if (!mounted) return;
       AppToast.success(context, 'تم إرسال صفحة الاختبار إلى «${printer.name}»');
     } catch (e) {
@@ -1182,6 +1198,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         advancedPayload['ui_animation_speed'] = '${tp.animationSpeed}';
         advancedPayload['ui_high_contrast'] =
             tp.highContrast ? 'true' : 'false';
+        // لغة الواجهة تُحفظ محلياً أيضاً (مصدر `locale` في main.dart)،
+        // فتُنسخ هنا كي تتبع المستخدم عند تبديل الجهاز مثل بقية `ui_*`.
+        advancedPayload['ui_language'] = tp.language;
       } catch (_) {}
 
       final payload = <String, dynamic>{
@@ -1987,7 +2006,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       textInputAction: effectiveAction,
       // الأرقام دائماً LTR حتى لا تُقلَب في الواجهة العربية (RTL).
       textDirection: numeric ? TextDirection.ltr : null,
-      textAlign: numeric ? TextAlign.right : TextAlign.start,
+      // `end` لا `right`: الحقل الرقمي نفسه LTR (أعلاه)، فـ`end` تعني يميناً
+      // بصرياً في الحالتين، وتبقى المعنى الاتجاهي صريحاً في الكود.
+      textAlign: numeric ? TextAlign.end : TextAlign.start,
       inputFormatters: inputFormatters ??
           (numeric
               ? <TextInputFormatter>[
@@ -2622,9 +2643,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                     enabled: false,
                   ),
                 ],
-                selected: const <String>{'ar'},
+                // المصدر `ThemeProvider` لا ثابت: تبديل اللغة يجب أن يُعيد
+                // بناء `MaterialApp` بالاتجاه الجديد فوراً.
+                selected: <String>{themeProvider.language},
                 showSelectedIcon: false,
-                onSelectionChanged: null,
+                onSelectionChanged: (selection) {
+                  final value = selection.first;
+                  _setLive('ui_language', value);
+                  themeProvider.setLanguage(value);
+                },
               ),
               const SizedBox(height: AppDimens.s2),
               _hint(

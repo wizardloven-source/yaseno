@@ -596,7 +596,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
             children: [
               if (_selectionMode)
                 Padding(
-                  padding: const EdgeInsets.only(left: 8),
+                  padding: const EdgeInsetsDirectional.only(end: 8),
                   child: Icon(
                     isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
                     color: isSelected ? AppColors.secondary : AppColors.textMuted,

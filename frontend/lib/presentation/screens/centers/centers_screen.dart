@@ -1087,9 +1087,10 @@ class _CentersScreenState extends State<CentersScreen> {
     final tile = Card(
       margin: const EdgeInsets.only(bottom: AppDimens.s1),
       child: ListTile(
-        contentPadding: EdgeInsets.only(
-          right: AppDimens.s3 + (depth * 16.0),
-          left: AppDimens.s2,
+        contentPadding: EdgeInsetsDirectional.only(
+          // اتجاهيّ: الإزاحة تتبع عمق الشجرة من بداية السطر لا من يمينه.
+          start: AppDimens.s3 + (depth * 16.0),
+          end: AppDimens.s2,
           top: AppDimens.s1,
           bottom: AppDimens.s1,
         ),

@@ -1664,6 +1664,9 @@ class _PreviewBody extends StatelessWidget {
           flex: 1,
           child: Text(
             row.value,
+            // استثناء مقصود: خلية **قيمة** رقمية/لاتينية، فالفيزيائي هنا هو
+            // الصحيح — اتجاه LTR مفروض على النص وحده ليُقرأ الرقم كما هو،
+            // والمحاذاة يساراً هي طرفه. لا يُحوَّل إلى `end` (يصبح يميناً).
             textAlign: TextAlign.left,
             textDirection: TextDirection.ltr,
             style: TextStyle(

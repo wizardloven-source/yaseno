@@ -16,6 +16,15 @@ class ThemeProvider extends ChangeNotifier {
   static const String prefsAnimationSpeedKey = 'app_animation_speed';
   static const String prefsHighContrastKey = 'app_high_contrast';
   static const String prefsHighContrastStoredKey = 'app_high_contrast_stored';
+  static const String prefsLanguageKey = 'app_ui_language';
+  static const String prefsLanguageStoredKey = 'app_ui_language_stored';
+
+  /// لغات الواجهة المدعومة فعلياً.
+  ///
+  /// نصوص الواجهة مكتوبة بالعربية مباشرةً ولا توجد ملفات ترجمة بعد، فالقائمة
+  /// محصورة بالعربية: أي قيمة أخرى تُهمَل بدل عرض واجهة نصف مترجَمة. حين
+  /// تُضاف ملفات `l10n` تُضاف `'en'` هنا فيعمل التبديل بلا تغيير في `main.dart`.
+  static const List<String> availableLanguages = <String>['ar'];
 
   /// الخطوط المتاحة فعلياً في `pubspec.yaml` (assets/fonts/).
   /// إضافة عائلة جديدة تتطلب ملفّ خطوط + إعلانه في pubspec ثم إضافته هنا.
@@ -49,6 +58,15 @@ class ThemeProvider extends ChangeNotifier {
   /// هل حُفظ التفضيل محلياً؟ يمنع دهس اختيار المستخدم من الخادم لاحقاً.
   bool _highContrastStoredLocally = false;
 
+  /// لغة الواجهة النشطة — تُشتقّ منها `Locale` في `MaterialApp`، ومنها يأتي
+  /// اتجاه الشجرة (RTL للعربية). محلية على الجهاز مثلها مثل بقية تفضيلات
+  /// المظهر، ونُسختها السحابية في `settings.ui.language`.
+  String _language = 'ar';
+
+  /// هل حُفظت اللغة محلياً؟ مثل [hasLocalModePreference]: يمنع دهس اختيار
+  /// المستخدم المحلي بلغة الخادم عند الإقلاع.
+  bool _languageStoredLocally = false;
+
   ThemeMode get mode => _mode;
   double get fontScale => _fontScale;
   String get fontFamily => _fontFamily;
@@ -57,6 +75,14 @@ class ThemeProvider extends ChangeNotifier {
   bool get hasLocalModePreference => _modeStoredLocally;
   bool get highContrast => _highContrast;
   bool get hasLocalHighContrastPreference => _highContrastStoredLocally;
+
+  /// لغة الواجهة الحالية (`ar` حالياً؛ انظر [availableLanguages]).
+  String get language => _language;
+
+  /// `Locale` الجاهز لتمريره إلى `MaterialApp.router`.
+  Locale get locale => Locale(_language);
+
+  bool get hasLocalLanguagePreference => _languageStoredLocally;
 
   /// معامل زمن الحركات: يُطبَّق عالمياً عبر [timeDilation].
   double get animationFactor {
@@ -124,6 +150,11 @@ class ThemeProvider extends ChangeNotifier {
       _highContrast = prefs.getBool(prefsHighContrastKey) ?? false;
       _highContrastStoredLocally =
           prefs.getBool(prefsHighContrastStoredKey) ?? false;
+      final language = prefs.getString(prefsLanguageKey);
+      if (language != null && availableLanguages.contains(language)) {
+        _language = language;
+      }
+      _languageStoredLocally = prefs.getBool(prefsLanguageStoredKey) ?? false;
       _applyDilation();
       notifyListeners();
     } catch (_) {}
@@ -240,6 +271,45 @@ class ThemeProvider extends ChangeNotifier {
     _fontFamily = value;
     notifyListeners();
     await _persist((p) => p.setString(prefsFontFamilyKey, value));
+  }
+
+  /// تبديل لغة الواجهة — يُقبل فقط ما كان في [availableLanguages].
+  ///
+  /// يحفظ التفضيل محلياً ويُشعر المستمعين فيُعاد بناء `MaterialApp` باللغة
+  /// الجديدة، ومنها يتغيّر اتجاه الشجرة كلها بلا إعادة تشغيل.
+  Future<void> setLanguage(String value) async {
+    final normalized = value.trim().toLowerCase();
+    if (!availableLanguages.contains(normalized)) return;
+    if (normalized == _language) return;
+    _language = normalized;
+    _languageStoredLocally = true;
+    notifyListeners();
+    await _persist((p) async {
+      await p.setString(prefsLanguageKey, normalized);
+      await p.setBool(prefsLanguageStoredKey, true);
+    });
+  }
+
+  /// يستورد لغة الواجهة من الخادم (`ui_language`) مرة واحدة.
+  ///
+  /// كـ[adoptServerMode]: التفضيل المحلي الحاكم لا يُدهس، واللغة غير المدعومة
+  /// تُهمَل بصمت فيبقى الافتراضي عربياً.
+  Future<void> adoptServerLanguage(String? value) async {
+    if (_languageStoredLocally) return;
+    final normalized = value?.trim().toLowerCase();
+    if (normalized == null || normalized.isEmpty) return;
+    if (!availableLanguages.contains(normalized)) return;
+    if (normalized == _language) {
+      _languageStoredLocally = true;
+      return;
+    }
+    _language = normalized;
+    _languageStoredLocally = true;
+    notifyListeners();
+    await _persist((p) async {
+      await p.setString(prefsLanguageKey, normalized);
+      await p.setBool(prefsLanguageStoredKey, true);
+    });
   }
 
   /// تفعيل/تعطيل الحركات والانتقالات.

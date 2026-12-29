@@ -18,6 +18,7 @@ import '../../services/module_visibility.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimensions.dart';
 import '../../theme/app_text_styles.dart';
+import '../../utils/app_version.dart';
 import '../providers/auth_provider.dart';
 import 'app_dialog.dart';
 
@@ -722,7 +723,7 @@ class _SidebarWidgetState extends State<SidebarWidget> {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  'v3.0.0',
+                  AppVersion.short,
                   style: AppTextStyles.labelSmall.copyWith(
                     fontSize: 9.5,
                     color: AppColors.sidebarText,

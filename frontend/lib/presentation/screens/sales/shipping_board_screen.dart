@@ -252,7 +252,8 @@ class _ShippingBoardScreenState extends State<ShippingBoardScreen> {
   Widget _buildColumn(String status, List<Map<String, dynamic>> items) {
     return Container(
       width: 280,
-      margin: const EdgeInsets.only(left: AppDimens.s3),
+      // اتجاهيّ: الفاصل بين الأعمدة يقف عند نهاية العمود في اتجاه القراءة.
+      margin: const EdgeInsetsDirectional.only(end: AppDimens.s3),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

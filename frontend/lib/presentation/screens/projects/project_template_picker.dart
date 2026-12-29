@@ -204,7 +204,7 @@ class _ProjectTemplatePickerState extends State<_ProjectTemplatePicker> {
 
   Widget _chip(String label, bool selected, VoidCallback onTap) {
     return Padding(
-      padding: const EdgeInsets.only(left: 6),
+      padding: const EdgeInsetsDirectional.only(end: 6),
       child: ChoiceChip(
         label: Text(label, style: const TextStyle(fontSize: 12)),
         selected: selected,
@@ -437,7 +437,8 @@ class _PreviewPane extends StatelessWidget {
       childrenPadding: const EdgeInsets.only(bottom: 8),
       children: <Widget>[
         Align(
-          alignment: Alignment.centerRight,
+          // اتجاهيّ: نقطة بداية القائمة هي بداية السطر في لغة الواجهة.
+          alignment: AlignmentDirectional.centerStart,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[

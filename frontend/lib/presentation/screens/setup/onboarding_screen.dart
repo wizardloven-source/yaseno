@@ -791,7 +791,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             Expanded(
               flex: 6,
               child: Padding(
-                padding: EdgeInsets.only(right: indent),
+                // المسافة الفاصلة عن عمود الرمز — من بداية السطر في الحالين.
+                padding: EdgeInsetsDirectional.only(start: indent),
                 child: Text(row[1], style: AppTextStyles.bodyMedium),
               ),
             ),
@@ -799,7 +800,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             Expanded(
               flex: 6,
               child: Padding(
-                padding: EdgeInsets.only(left: indent),
+                padding: EdgeInsetsDirectional.only(start: indent),
                 child: Text(row[2], style: AppTextStyles.bodyMedium),
               ),
             ),

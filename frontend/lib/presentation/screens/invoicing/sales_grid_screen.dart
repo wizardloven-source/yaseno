@@ -951,7 +951,7 @@ class _SalesGridScreenState extends State<SalesGridScreen> {
             ] else
               if (status != null)
                 Padding(
-                  padding: const EdgeInsets.only(right: AppDimens.s1),
+                  padding: const EdgeInsetsDirectional.only(start: AppDimens.s1),
                   child: Text('•',
                       style: AppTextStyles.bodySmallFor(context)),
                 ),
@@ -1014,7 +1014,8 @@ class _SalesGridScreenState extends State<SalesGridScreen> {
               style: AppTextStyles.bodySmallFor(context));
         }
         return Align(
-          alignment: Alignment.centerRight,
+          // اتجاهيّ: شريحة الحالة تبدأ من طرف السطر في لغة الواجهة.
+          alignment: AlignmentDirectional.centerStart,
           child: StatusChip(status: status.code, dense: true),
         );
 

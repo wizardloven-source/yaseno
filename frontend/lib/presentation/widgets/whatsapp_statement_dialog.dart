@@ -534,7 +534,9 @@ class _WhatsAppStatementDialogState extends State<WhatsAppStatementDialog> {
           Flexible(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
+              // اتجاهيّ: القيمة تلتصق بطرف السطر (اليسار في العربية) عبر
+              // الاتجاه الموروث لا بخاصية فيزيائية.
+              alignment: AlignmentDirectional.centerEnd,
               child: Text(
                 value.isEmpty ? '—' : value,
                 style: TextStyle(

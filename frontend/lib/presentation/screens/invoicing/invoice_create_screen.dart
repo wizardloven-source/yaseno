@@ -684,7 +684,10 @@ class _InvoiceCreateScreenState extends State<InvoiceCreateScreen> {
           ),
           if (!isWide)
             Padding(
-              padding: const EdgeInsets.only(left: 28, right: 32, bottom: 2),
+              // `start`/`end` بدل left/right: هامش حقل الملاحظات يتبع اتجاه
+              // الشجرة فينزاح مع بداية السطر في RTL.
+              padding: const EdgeInsetsDirectional.only(
+                  start: 32, end: 28, bottom: 2),
               child: TextField(
                 controller: line.notesController,
                 decoration: const InputDecoration(

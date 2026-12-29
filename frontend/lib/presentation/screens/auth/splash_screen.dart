@@ -8,6 +8,7 @@ import '../../../services/api_client.dart';
 import '../../../services/logs_service.dart';
 import '../../../services/onboarding_service.dart';
 import '../../../theme/app_colors.dart';
+import '../../../utils/app_version.dart';
 
 /// نوع بطاقة العرض في شاشة البداية.
 enum _SplashKind { quote, tip }
@@ -760,7 +761,9 @@ class _SplashScreenState extends State<SplashScreen>
   /// تذييل الشاشة.
   Widget _buildFooter() {
     return Text(
-      'الإصدار 1.0.0  •  جميع البيانات محفوظة على جهازك بأمان',
+      // الرقم من ثابت واحد (AppVersion) بدل نصّ يدوي قد يتخلّف عن إصدار
+      // الخادم والمثبّت.
+      '${AppVersion.label}  •  جميع البيانات محفوظة على جهازك بأمان',
       textAlign: TextAlign.center,
       style: TextStyle(
         fontFamily: 'Cairo',
