@@ -26,6 +26,8 @@ async def trial_balance_report(
     from_date: Optional[date] = Query(None),
     to_date: Optional[date] = Query(None),
     include_zero_balances: bool = Query(True),
+    limit: Optional[int] = Query(None, ge=1, le=20000),
+    offset: int = Query(0, ge=0),
     current_user: dict = Depends(get_current_user),
     _auth: object = require_permission("accounting.view_trial_balance"),
 ):
@@ -101,9 +103,15 @@ async def trial_balance_report(
                     'credit': sum(i['credit'] for i in result),
                     'balance': sum(i['balance'] for i in result),
                 }
+                total_count = len(result)
+                if limit is not None:
+                    result = result[offset:offset + limit]
                 return ApiResponse(success=True, message="تم جلب ميزان المراجعة بنجاح",
                                    data={'from_date': from_date.isoformat(), 'to_date': to_date.isoformat(),
-                                         'items': result, 'totals': totals, 'total': len(result)})
+                                         'items': result, 'totals': totals,
+                                         'total': total_count,
+                                         'has_more': (len(result) >= limit) if limit is not None else False,
+                                         'limit': limit, 'offset': offset})
             else:
                 as_of = as_of_date or date.today()
                 balances = uow.ledger.get_trial_balance(as_of)
@@ -125,7 +133,9 @@ async def trial_balance_report(
                         'balance': float(amt),
                     })
                 return ApiResponse(success=True, message="تم جلب ميزان المراجعة بنجاح",
-                                   data={'as_of': as_of.isoformat(), 'items': result, 'total': len(result)})
+                                   data={'as_of': as_of.isoformat(),
+                                         'items': result, 'total': len(result),
+                                         'limit': limit, 'offset': offset})
     except Exception as e:
         logger.error(f"Error getting trial balance: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -134,6 +144,8 @@ async def trial_balance_report(
 @router.get("/api/reports/accounts", response_model=ApiResponse)
 async def accounts_report(
     include_inactive: bool = Query(False),
+    limit: Optional[int] = Query(None, ge=1, le=5000),
+    offset: int = Query(0, ge=0),
     current_user: dict = Depends(get_current_user),
     _auth: object = require_permission("accounting.view_account_balance"),
 ):
@@ -148,8 +160,13 @@ async def accounts_report(
                 }
                 for a in accounts
             ]
+            total_count = len(result)
+            if limit is not None:
+                result = result[offset:offset + limit]
             return ApiResponse(success=True, message="تم جلب الحسابات بنجاح",
-                               data={'items': result, 'total': len(result)})
+                               data={'items': result, 'total': total_count,
+                                     'has_more': (len(result) >= limit) if limit is not None else False,
+                                     'limit': limit, 'offset': offset})
     except Exception as e:
         logger.error(f"Error getting accounts report: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])

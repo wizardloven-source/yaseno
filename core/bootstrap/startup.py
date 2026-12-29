@@ -1586,6 +1586,9 @@ class Bootstrap:
                     from core.infrastructure.db.migrations.m506_opening_stock_unique import (
                         ensure_opening_stock_unique_schema,
                     )
+                    from core.infrastructure.db.migrations.m507_performance_indexes import (
+                        ensure_performance_indexes_schema,
+                    )
                     from sqlalchemy import text
 
                     with self._session_factory.create_session() as uow_session:
@@ -1657,6 +1660,11 @@ class Bootstrap:
                         # M5.06 فهرس فريد جزئي لرصيد افتتاح المخزون (P1-7):
                         # رصيد واحد لكل صنف ومخزن ولو تسرّب طلبان متزامنان.
                         ensure_opening_stock_unique_schema(uow_session)
+                        uow_session.commit()
+
+                        # M5.07 فهارس مركّبة لمسارات الاستعلام الساخنة (P1-1):
+                        # إضافية فقط وآمنة، لا تُسقط أي فهرس قائم.
+                        ensure_performance_indexes_schema(uow_session)
                         uow_session.commit()
                     print(
                         "\n[MT] M3.5/3.7/3.8/3.10 + M5.00/5.01/5.02/5.03 raw schema "

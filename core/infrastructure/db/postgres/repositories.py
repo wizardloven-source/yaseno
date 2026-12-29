@@ -418,7 +418,14 @@ class PostgresJournalEntryRepository(IJournalEntryRepository):
             )
         ).scalar()
 
-    def get_entries_in_date_range(self, start_date: date, end_date: date, include_unposted: bool = True) -> List[JournalEntry]:
+    def get_entries_in_date_range(
+        self,
+        start_date: date,
+        end_date: date,
+        include_unposted: bool = True,
+        limit: Optional[int] = None,
+        offset: int = 0,
+    ) -> List[JournalEntry]:
         conditions = [
             JournalEntryModel.entry_date >= start_date,
             JournalEntryModel.entry_date <= end_date,
@@ -426,12 +433,18 @@ class PostgresJournalEntryRepository(IJournalEntryRepository):
         if not include_unposted:
             conditions.append(JournalEntryModel.is_posted == True)
 
-        models = self._session.execute(
+        query = (
             select(JournalEntryModel)
             .options(selectinload(JournalEntryModel.lines))
             .where(and_(*conditions))
             .order_by(JournalEntryModel.entry_date)
-        ).unique().scalars().all()
+        )
+        if limit is not None:
+            query = query.limit(limit)
+        if offset:
+            query = query.offset(offset)
+
+        models = self._session.execute(query).unique().scalars().all()
         return [self._model_to_domain(model) for model in models]
 
     def get_unposted_entries_in_period(self, period) -> List[JournalEntry]:

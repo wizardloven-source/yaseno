@@ -183,12 +183,14 @@ class PostgresStockMovementRepository(IStockMovementRepository):
     def get_by_reference(
         self,
         reference_type: str,
-        reference_id: str
+        reference_id: str,
+        limit: int = 100,
+        offset: int = 0
     ) -> List[StockMovement]:
-        """الحصول على حركات مرجع معين"""
+        """الحصول على حركات مرجع معين (مُرقَّمة الصفحات)"""
         if not reference_type or not reference_id:
             return []
-        
+
         models = self._session.execute(
             select(StockMovementModel)
             .where(
@@ -196,9 +198,10 @@ class PostgresStockMovementRepository(IStockMovementRepository):
                 StockMovementModel.reference_id == reference_id
             )
             .order_by(desc(StockMovementModel.movement_date))
-            
+            .limit(limit)
+            .offset(offset)
         ).scalars().all()
-        
+
         return [self._to_domain(m) for m in models]
     
     def get_by_date_range(
@@ -238,26 +241,59 @@ class PostgresStockMovementRepository(IStockMovementRepository):
     # حسابات الكميات
     # =========================================================================
     
-    def get_current_quantity(self, entity: EntityId) -> Decimal:
-        """الحصول على الكمية الحالية لكيان"""
+    def get_current_quantity(
+        self,
+        entity: EntityId,
+        for_update: bool = False
+    ) -> Decimal:
+        """الحصول على الكمية الحالية لكيان.
+
+        عند ``for_update=True`` تُقفل صفوف الحركات (``SELECT … FOR UPDATE``)
+        داخل المعاملة الجارية قبل الجمع، فيصير الفحص التالي (الكمية تكفي أم
+        لا) تسلسلياً ولا يُنتج رصيداً سالباً من طلبين متزامنين (P1-1).
+        """
         if not entity:
             return Decimal('0')
-        
+
         # مجموع جميع الحركات (الواردة موجبة، الصادرة سالبة)
         outbound_types = ['sale', 'adjustment_out', 'transfer_out', 'damage', 'expired']
         signed_quantity = case(
             (StockMovementModel.movement_type.in_(outbound_types), -StockMovementModel.quantity),
             else_=StockMovementModel.quantity
         )
-        result = self._session.execute(
+        row_query = (
             select(func.coalesce(func.sum(signed_quantity), 0))
             .where(
                 StockMovementModel.entity_type == entity.entity_type,
                 StockMovementModel.entity_id == entity.entity_id
             )
-        ).scalar()
-        
+        )
+        if for_update:
+            # القفل يجب أن يُطلَب على صفوف لا على ناتج تجميع ⇒ استعلام مساعد
+            # يقفل صفوف الحركة الخاصة بالكيان داخل المعاملة الحالية.
+            self._lock_entity_movements(entity)
+        result = self._session.execute(row_query).scalar()
+
         return Decimal(str(result)) if result else Decimal('0')
+
+    def _lock_entity_movements(self, entity: EntityId) -> None:
+        """قفل صفوف حركات كيان (``SELECT … FOR UPDATE``) حتى نهاية المعاملة.
+
+        يُستدعى قبل فحص كفاية الكمية في مسار الصادر: أي طلب متزامن للكيان
+        نفسه ينتظر حتى يُلتزِم الطلب الأول (commit/rollback)، ثم يرى الكمية
+        المحدَّثة. لا أثر له خارج معاملة (PostgreSQL يتجاهل القفل عندها).
+        """
+        if not entity:
+            return
+        self._session.execute(
+            select(StockMovementModel.id)
+            .where(
+                StockMovementModel.entity_type == entity.entity_type,
+                StockMovementModel.entity_id == entity.entity_id
+            )
+            .order_by(desc(StockMovementModel.movement_date))
+            .with_for_update()
+        ).scalars().all()
     
     def get_quantity_at_date(self, entity: EntityId, as_of_date: date) -> Decimal:
         """الحصول على الكمية في تاريخ معين"""

@@ -396,11 +396,16 @@ async def get_stock_quantity(
 @router.get("/api/inventory/quantities", response_model=ApiResponse)
 async def list_stock_quantities(
     site_id: Optional[str] = Query(None),
+    limit: Optional[int] = Query(None, ge=1, le=5000),
+    offset: int = Query(0, ge=0),
     current_user: dict = Depends(get_current_user),
 ):
     """
     جلب أرصدة جميع الأصناف دفعة واحدة في استعلام SQL مجمع واحد (GROUP BY product_code).
     يزيل مشكلة N+1 في شاشة الجرد الفعلي ويمنع تجميد خيط واجهة المستخدم.
+
+    الترقيم اختياري: بلا ``limit`` يُعاد كل شيء (السلوك التاريخي)، ومع
+    ``limit``/``offset`` تُقصّ النتيجة في SQL نفسه.
     """
     try:
         from sqlalchemy import text
@@ -426,6 +431,11 @@ async def list_stock_quantities(
             params["site_id"] = site_id
 
         base_sql += " GROUP BY entity_id"
+        base_sql += " ORDER BY entity_id"
+        if limit is not None:
+            base_sql += " LIMIT :limit OFFSET :offset"
+            params["limit"] = limit
+            params["offset"] = offset
 
         with bootstrap.uow() as uow:
             rows = uow.session.execute(text(base_sql), params).mappings().all()
@@ -442,6 +452,8 @@ async def list_stock_quantities(
                 "quantities": quantities,
                 "total_products": len(quantities),
                 "site_id": site_id,
+                "limit": limit,
+                "offset": offset,
             },
         )
     except Exception as e:
@@ -475,7 +487,14 @@ async def get_stock_movements(
         )
         movements = query_bus.dispatch(query) or []
         return ApiResponse(success=True, message="تم جلب حركات المخزون بنجاح",
-                           data={'items': jsonable_encoder(movements), 'total': len(movements)})
+                           data={
+                               'items': jsonable_encoder(movements),
+                               'count': len(movements),
+                               'total': len(movements),
+                               'has_more': len(movements) >= limit,
+                               'limit': limit,
+                               'offset': offset,
+                           })
     except Exception as e:
         logger.error(f"Error getting stock movements: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -520,7 +539,14 @@ async def get_low_stock(
         query = GetLowStockQuery(threshold=threshold, limit=limit, offset=offset)
         items = query_bus.dispatch(query) or []
         return ApiResponse(success=True, message="تم جلب المنتجات منخفضة المخزون بنجاح",
-                           data={'items': jsonable_encoder(items), 'total': len(items)})
+                           data={
+                               'items': jsonable_encoder(items),
+                               'count': len(items),
+                               'total': len(items),
+                               'has_more': len(items) >= limit,
+                               'limit': limit,
+                               'offset': offset,
+                           })
     except Exception as e:
         logger.error(f"Error getting low stock: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
@@ -701,6 +727,8 @@ async def get_item_stock_card(
     from_date: Optional[date] = Query(None),
     to_date: Optional[date] = Query(None),
     site_id: Optional[str] = Query(None),
+    limit: Optional[int] = Query(None, ge=1, le=5000),
+    offset: int = Query(0, ge=0),
     current_user: dict = Depends(get_current_user),
 ):
     """
@@ -708,6 +736,10 @@ async def get_item_stock_card(
 
     يُرجع رصيد أول المدة قبل تاريخ البداية، ثم كل حركة بالترتيب الزمني
     مع الوارد والصادر والتكلفة والرصيد المتحرك بعد كل حركة.
+
+    الترقيم اختياري: بلا ``limit`` يُعاد الكشف كاملاً (السلوك التاريخي).
+    مع الترقيم يُعاد رصيد أول المدة الصحيح للصفحة (الرصيد المتحرك يبدأ من
+    رصيد أول المدة + الحركات السابقة للصفوف المُرقَّمة).
     """
     try:
         from sqlalchemy import text
@@ -769,6 +801,52 @@ async def get_item_stock_card(
             opening_qty = Decimal(str(opening["qty"] or 0))
             opening_value = Decimal(str(opening["val"] or 0))
 
+            # ترقيم اختياري لسطور الكشف — رصيد أول المدة المتحرك يُصحَّح بحركات
+            # الصفحات السابقة كي لا يبدأ الرصيد الظاهر من قيمة خاطئة.
+            page_clause = ""
+            page_params: dict = {}
+            if limit is not None:
+                page_clause = " LIMIT :limit OFFSET :offset"
+                page_params = {"limit": limit, "offset": offset}
+                if offset > 0:
+                    prior = uow.session.execute(
+                        text(
+                            f"""
+                            SELECT
+                                COALESCE(SUM(
+                                    CASE WHEN sm.movement_type IN
+                                         ('purchase','adjustment_in','transfer_in','production_receipt','return')
+                                    THEN sm.quantity ELSE -sm.quantity END
+                                ), 0) AS qty,
+                                COALESCE(SUM(
+                                    CASE WHEN sm.movement_type IN
+                                         ('purchase','adjustment_in','transfer_in','production_receipt','return')
+                                    THEN sm.quantity * COALESCE(sm.unit_cost, 0)
+                                    ELSE -sm.quantity * COALESCE(sm.unit_cost, 0) END
+                                ), 0) AS val
+                            FROM (
+                                SELECT sm.*
+                                FROM stock_movements sm
+                                WHERE sm.entity_type = 'product'
+                                  AND sm.entity_id = ANY(:entity_keys)
+                                  AND sm.movement_date >= :from_ts
+                                  AND sm.movement_date <= :to_ts
+                                  {site_clause}
+                                ORDER BY sm.movement_date ASC, sm.id ASC
+                                LIMIT :offset
+                            ) sm
+                            """
+                        ),
+                        {
+                            **params,
+                            "from_ts": period_from,
+                            "to_ts": f"{period_to.isoformat()} 23:59:59",
+                            "offset": offset,
+                        },
+                    ).mappings().first()
+                    opening_qty += Decimal(str(prior["qty"] or 0))
+                    opening_value += Decimal(str(prior["val"] or 0))
+
             # الحركات داخل الفترة مرتبة زمنياً
             period_params = {
                 **params,
@@ -791,9 +869,10 @@ async def get_item_stock_card(
                       AND sm.movement_date <= :to_ts
                       {site_clause}
                     ORDER BY sm.movement_date ASC, sm.id ASC
+                    {page_clause}
                     """
                 ),
-                period_params,
+                {**period_params, **page_params},
             ).mappings().all()
 
             running_qty = opening_qty
@@ -875,6 +954,9 @@ async def get_item_stock_card(
                     "closing_balance": str(running_qty),
                     "average_cost": str(average_cost.quantize(Decimal("0.001"))),
                     "movement_count": len(lines),
+                    "has_more": (len(lines) >= limit) if limit is not None else False,
+                    "limit": limit,
+                    "offset": offset,
                     "lines": lines,
                 },
             )

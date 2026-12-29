@@ -372,7 +372,9 @@ class PostgresJournalEntryRepository(IJournalEntryRepository):
         self,
         start_date: date,
         end_date: date,
-        include_unposted: bool = True
+        include_unposted: bool = True,
+        limit: Optional[int] = None,
+        offset: int = 0
     ) -> List[JournalEntry]:
         """
         الحصول على القيود في نطاق زمني
@@ -381,6 +383,8 @@ class PostgresJournalEntryRepository(IJournalEntryRepository):
             start_date: تاريخ البداية
             end_date: تاريخ النهاية
             include_unposted: تضمين القيود غير المرحلة
+            limit: حد أقصى للنتائج (None = بلا حد، سلوك تاريخي)
+            offset: إزاحة الصفحة
         
         Returns:
             List[JournalEntry]: قائمة القيود
@@ -398,9 +402,15 @@ class PostgresJournalEntryRepository(IJournalEntryRepository):
         if not include_unposted:
             query = query.filter(JournalEntryModel.is_posted == True)
         
-        models = query.order_by(
+        query = query.order_by(
             asc(JournalEntryModel.entry_date)
-        ).all()
+        )
+        if limit is not None:
+            query = query.limit(limit)
+        if offset:
+            query = query.offset(offset)
+
+        models = query.all()
         
         return [self._to_entity(m) for m in models]
     

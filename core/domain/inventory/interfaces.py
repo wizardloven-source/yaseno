@@ -53,9 +53,11 @@ class IStockMovementRepository(ABC):
     def get_by_reference(
         self,
         reference_type: str,
-        reference_id: str
+        reference_id: str,
+        limit: int = 100,
+        offset: int = 0
     ) -> List[StockMovement]:
-        """الحصول على حركات مرجع معين"""
+        """الحصول على حركات مرجع معين (مُرقَّمة الصفحات)"""
         pass
     
     @abstractmethod
@@ -72,8 +74,17 @@ class IStockMovementRepository(ABC):
         pass
     
     @abstractmethod
-    def get_current_quantity(self, entity: EntityId) -> Decimal:
-        """الحصول على الكمية الحالية لكيان"""
+    def get_current_quantity(
+        self,
+        entity: EntityId,
+        for_update: bool = False
+    ) -> Decimal:
+        """الحصول على الكمية الحالية لكيان.
+
+        عند ``for_update=True`` تُقفل صفوف الحركات (``SELECT … FOR UPDATE``)
+        داخل المعاملة الجارية قبل الجمع، فلا يمرّ فحص «هل الكمية تكفي؟» ثم
+        الخصم من طلبين متزامنين (TOCTOU).
+        """
         pass
     
     @abstractmethod

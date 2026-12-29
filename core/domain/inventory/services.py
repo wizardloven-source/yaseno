@@ -265,8 +265,9 @@ class StockMovementService:
         if not movement_type.is_outbound:
             raise ValueError(f"{movement_type.value} is not an outbound movement")
         
-        # التحقق من كفاية المخزون
-        current_quantity = self._repo.get_current_quantity(entity)
+        # التحقق من كفاية المخزون — بقفل صفوف (SELECT … FOR UPDATE) حتى لا
+        # يمرّ طلبان متزامنان بالفحص ثم يُنتجان رصيداً سالباً (P1-1).
+        current_quantity = self._repo.get_current_quantity(entity, for_update=True)
         if current_quantity < quantity:
             raise ValueError(
                 f"Insufficient stock: {current_quantity} < {quantity} for {entity}"
@@ -294,9 +295,13 @@ class StockMovementService:
         
         return movement
     
-    def get_current_quantity(self, entity: EntityId) -> Decimal:
+    def get_current_quantity(
+        self,
+        entity: EntityId,
+        for_update: bool = False
+    ) -> Decimal:
         """الحصول على الكمية الحالية لكيان"""
-        return self._repo.get_current_quantity(entity)
+        return self._repo.get_current_quantity(entity, for_update=for_update)
     
     def get_quantity_at_date(self, entity: EntityId, as_of_date: date) -> Decimal:
         """الحصول على الكمية في تاريخ معين"""

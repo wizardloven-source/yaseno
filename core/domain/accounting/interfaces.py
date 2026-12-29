@@ -483,7 +483,14 @@ class IJournalEntryRepository(ABC):
         pass
         
     @abstractmethod
-    def get_entries_in_date_range(self, start_date: date, end_date: date, include_unposted: bool = True) -> List[JournalEntry]:
+    def get_entries_in_date_range(
+        self,
+        start_date: date,
+        end_date: date,
+        include_unposted: bool = True,
+        limit: Optional[int] = None,
+        offset: int = 0
+    ) -> List[JournalEntry]:
         pass
         
     @abstractmethod
