@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:decimal/decimal.dart';
 import '../../services/api_service.dart';
 import '../../data/models/accounting/account.dart';
+import '../../data/models/accounting/journal_dashboard_card.dart';
 import '../../domain/entities/journal_entry.dart';
 import '../../utils/error_utils.dart';
 
@@ -11,6 +12,13 @@ class AccountingProvider extends ChangeNotifier {
   List<JournalEntry> _journalEntries = [];
   List<Account> _accounts = [];
   List<JournalEntry> _recentEntries = [];
+  List<JournalDashboardCard> _dashboardCards = [];
+  int _dashboardTotal = 0;
+  int _dashboardOffset = 0;
+  bool _dashboardHasMore = false;
+  String? _dashboardCurrency;
+  DateTime? _dashboardFromDate;
+  DateTime? _dashboardToDate;
   
   bool _isLoading = false;
   String? _error;
@@ -19,6 +27,13 @@ class AccountingProvider extends ChangeNotifier {
   List<JournalEntry> get journalEntries => _journalEntries;
   List<Account> get accounts => _accounts;
   List<JournalEntry> get recentEntries => _recentEntries;
+  List<JournalDashboardCard> get dashboardCards => _dashboardCards;
+  int get dashboardTotal => _dashboardTotal;
+  int get dashboardOffset => _dashboardOffset;
+  bool get dashboardHasMore => _dashboardHasMore;
+  String? get dashboardCurrency => _dashboardCurrency;
+  DateTime? get dashboardFromDate => _dashboardFromDate;
+  DateTime? get dashboardToDate => _dashboardToDate;
   bool get isLoading => _isLoading;
   String? get error => _error;
   JournalEntry? get selectedEntry => _selectedEntry;
@@ -35,6 +50,8 @@ class AccountingProvider extends ChangeNotifier {
     bool? isPosted,
     DateTime? fromDate,
     DateTime? toDate,
+    String? currency,
+    String? kind,
   }) async {
     _setLoading(true);
     
@@ -43,6 +60,10 @@ class AccountingProvider extends ChangeNotifier {
         'limit': limit,
         'offset': offset,
         if (isPosted != null) 'is_posted': isPosted,
+        if (currency != null && currency.isNotEmpty) 'currency': currency,
+        // نوع الدفتر (مبيعات/مشتريات/صندوق/بنك) بنفس تصنيف اللوحة، حتى
+        // تطابق القائمة المُفتَّحة من بطاقة ما عُدَّ فيها.
+        if (kind != null && kind.isNotEmpty) 'kind': kind,
         if (fromDate != null) 'from_date': fromDate.toIso8601String().split('T')[0],
         if (toDate != null) 'to_date': toDate.toIso8601String().split('T')[0],
       };
@@ -64,6 +85,66 @@ class AccountingProvider extends ChangeNotifier {
       _error = ErrorUtils.sanitize(e);
       return null;
     }
+  }
+
+  /// جلب بطاقات لوحة المحاسبة (دفتر لكل نوع قيد).
+  ///
+  /// الفلاتر المتاحة: العملة ونطاق التاريخ، والصفحات عبر offset/limit. تُحفظ
+  /// الفلاتر في الحالة كي تنقلها شاشة التفصيل إلى قائمة القيود كما هي.
+  Future<void> loadJournalDashboard({
+    int limit = 10,
+    int offset = 0,
+    String? currency,
+    DateTime? fromDate,
+    DateTime? toDate,
+  }) async {
+    _setLoading(true);
+
+    try {
+      final query = <String, dynamic>{
+        'limit': limit,
+        'offset': offset,
+        if (currency != null && currency.isNotEmpty) 'currency': currency,
+        if (fromDate != null) 'from_date': _isoDate(fromDate),
+        if (toDate != null) 'to_date': _isoDate(toDate),
+      };
+
+      final response = await _apiService.get(
+        '/accounting/journal-dashboard',
+        queryParameters: query,
+      );
+
+      final rawItems = response['items'];
+      _dashboardCards = (rawItems is List ? rawItems : [])
+          .whereType<Map>()
+          .map((item) =>
+              JournalDashboardCard.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+      _dashboardTotal = _asInt(response['total']);
+      // نُبقي الإزاحة التي طلبناها إن لم يُرسلها الردّ، حتى تعمل أزرار
+      // «التالي/السابق» في الشاشة دون الرجوع إلى الخادم مرة أخرى.
+      _dashboardOffset = response['offset'] == null
+          ? offset
+          : _asInt(response['offset']);
+      _dashboardHasMore = response['has_more'] == true;
+      _dashboardCurrency = currency;
+      _dashboardFromDate = fromDate;
+      _dashboardToDate = toDate;
+      _error = null;
+    } catch (e) {
+      _error = ErrorUtils.sanitize(e);
+    } finally {
+      _setLoading(false);
+    }
+  }
+
+  String _isoDate(DateTime value) => value.toIso8601String().split('T')[0];
+
+  int _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value) ?? 0;
+    return 0;
   }
 
   Future<bool> createJournalEntry({

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:decimal/decimal.dart';
 import '../../../services/api_service.dart';
 import '../../../services/api_client.dart';
+import '../../../services/pdf_journal_entry_service.dart';
+import '../../../services/print_dispatch.dart';
 import '../../../utils/error_utils.dart';
+import '../../../utils/error_logger.dart';
 import '../../../utils/money_utils.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_dimensions.dart';
@@ -12,6 +16,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/status_chip.dart';
 import '../../widgets/app_toast.dart';
 import '../../widgets/ai_explain_button.dart';
+import '../../widgets/entry_context_bar.dart';
 import '../../../presentation/widgets/app_table.dart';
 
 class JournalEntryDetailScreen extends StatefulWidget {
@@ -29,6 +34,8 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
   bool _isLoading = true;
   String? _error;
   String _currencySymbol = ApiService.defaultBaseCurrencySymbol;
+  String _baseCurrencySymbol = ApiService.defaultBaseCurrencySymbol;
+  bool _isPrinting = false;
 
   @override
   void initState() {
@@ -42,9 +49,51 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
       final res = await _api.get('currency/base');
       final data = res['data'];
       if (data is Map && mounted) {
-        setState(() => _currencySymbol = data['symbol'] ?? ApiService.defaultBaseCurrencySymbol);
+        final symbol = '${data['symbol'] ?? ApiService.defaultBaseCurrencySymbol}';
+        setState(() {
+          _currencySymbol = symbol;
+          _baseCurrencySymbol = symbol;
+        });
       }
     } catch (_) {}
+  }
+
+  /// طباعة سند القيد عبر خدمة PDF ثم `PrintDispatch` (المسار الموحَّد للطباعة).
+  ///
+  /// لا نستدعي `Printing.layoutPdf` هنا مباشرة: `PrintDispatch` يحترم
+  /// «الطابعة الافتراضية» المحفوظة في الإعدادات ويرجع إلى حوار النظام عند
+  /// غيابها أو تعذّرها.
+  Future<void> _printEntry() async {
+    final entry = _entry;
+    if (entry == null || _isPrinting) return;
+    setState(() => _isPrinting = true);
+    try {
+      Map<String, dynamic> settings = const {};
+      try {
+        settings = await _api.getSettings();
+      } catch (_) {
+        // تجاهل: نطبع بحوار النظام إن تعذّرت قراءة الإعدادات.
+      }
+      final bytes = await PdfJournalEntryService.buildJournalEntryPdf(
+        entry: entry,
+        currencySymbol: _currencySymbol,
+      );
+      await PrintDispatch.send(
+        bytes: bytes,
+        documentName: 'journal-entry-${entry['number'] ?? widget.entryId}',
+        preferredPrinter: PrintDispatch.preferredFrom(settings),
+      );
+    } catch (e, s) {
+      await ErrorLogger.log('journal_entry_print', e, s);
+      if (!mounted) return;
+      AppToast.error(
+        context,
+        'تعذّرت طباعة القيد',
+        details: ErrorUtils.sanitize(e),
+      );
+    } finally {
+      if (mounted) setState(() => _isPrinting = false);
+    }
   }
 
   Future<void> _loadEntry() async {
@@ -173,6 +222,18 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
               tooltip: 'عكس',
             ),
           ],
+          if (_entry != null)
+            IconButton(
+              icon: _isPrinting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.print_outlined),
+              onPressed: _isPrinting ? null : _printEntry,
+              tooltip: 'طباعة / PDF',
+            ),
         ],
       ),
       body: Column(
@@ -211,6 +272,21 @@ class _JournalEntryDetailScreenState extends State<JournalEntryDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          EntryContextBar(
+            currency: _currencySymbol,
+            debit: totalDebit,
+            credit: totalCredit,
+            paymentState: isPosted == true
+                ? EntryPaymentState.posted
+                : EntryPaymentState.draft,
+            currencyDifferent:
+                _currencySymbol.isNotEmpty &&
+                    _baseCurrencySymbol.isNotEmpty &&
+                    _currencySymbol != _baseCurrencySymbol,
+            baseCurrency: _baseCurrencySymbol,
+            actions: _buildSmartActions(),
+          ),
+          const SizedBox(height: 12),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(AppDimens.s3),
@@ -318,5 +394,37 @@ child: DataTable(
         ],
       ),
     );
+  }
+
+  /// الأزرار الذكية: تُعرض فقط عند وجود ارتباط فعلي في البيانات.
+  ///
+  /// الخادم يُعيد `linked_invoice` (معرّف الفاتورة ورقمها) عندما يكون القيد
+  /// ناتجاً من ترحيل فاتورة، ويُرفق `product_code` فقط إذا كانت كل بنود تلك
+  /// الفاتورة لصنف واحد معروف. لا نستنتج رابطاً من النص ولا نعرض زراً بلا
+  /// هدف: غياب الرابط يعني غياب الزر.
+  List<EntrySmartAction> _buildSmartActions() {
+    final actions = <EntrySmartAction>[];
+    final invoice = _entry?['linked_invoice'];
+    if (invoice is! Map) return actions;
+
+    final invoiceId = '${invoice['id'] ?? ''}'.trim();
+    if (invoiceId.isNotEmpty) {
+      actions.add(EntrySmartAction(
+        label: 'الفاتورة',
+        icon: Icons.receipt_long_outlined,
+        onPressed: () => context.go('/invoices/$invoiceId'),
+      ));
+    }
+
+    final productCode = '${invoice['product_code'] ?? ''}'.trim();
+    if (productCode.isNotEmpty) {
+      actions.add(EntrySmartAction(
+        label: 'حركة الصنف',
+        icon: Icons.inventory_2_outlined,
+        onPressed: () =>
+            context.go('/inventory/item-card?productId=$productCode'),
+      ));
+    }
+    return actions;
   }
 }

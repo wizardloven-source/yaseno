@@ -19,6 +19,7 @@ import '../../widgets/app_widgets.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/status_chip.dart';
+import '../../widgets/entry_context_bar.dart';
 import 'package:decimal/decimal.dart';
 
 class InvoiceDetailScreen extends StatefulWidget {
@@ -36,11 +37,26 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
   bool _isLoading = true;
   String? _error;
   bool _isPrinting = false;
+  String _baseCurrency = '';
 
   @override
   void initState() {
     super.initState();
+    _loadBaseCurrency();
     _loadInvoice();
+  }
+
+  /// العملة الأساسية للنظام (لعرض تنبيه عند اختلاف عملة الفاتورة عنها).
+  Future<void> _loadBaseCurrency() async {
+    try {
+      final res = await _api.get('currency/base');
+      final data = res['data'];
+      if (data is Map && mounted) {
+        setState(() => _baseCurrency = '${data['code'] ?? ''}');
+      }
+    } catch (_) {
+      // لا نُفشل الشاشة: العملة الأساسية تحسين عرض فقط.
+    }
   }
 
   Future<void> _loadInvoice() async {
@@ -554,6 +570,17 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          EntryContextBar(
+            currency: inv.currency,
+            debit: inv.total,
+            credit: Decimal.zero,
+            paymentState: _invoicePaymentState(inv),
+            currencyDifferent:
+                _baseCurrency.isNotEmpty && _baseCurrency != inv.currency,
+            baseCurrency: _baseCurrency,
+            actions: _invoiceSmartActions(inv),
+          ),
+          const SizedBox(height: 12),
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -752,6 +779,40 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
 
   void _openJournalEntry(String entryId) {
     context.go('/journal-entries/$entryId');
+  }
+
+  /// حالة الدفع المعروضة في شريط السياق، مشتقّة من حالة الفاتورة.
+  EntryPaymentState _invoicePaymentState(InvoiceModel inv) {
+    if (inv.isCancelled) return EntryPaymentState.cancelled;
+    if (inv.isDraft) return EntryPaymentState.draft;
+    return EntryPaymentState.posted;
+  }
+
+  /// الأزرار الذكية: زر القيد المحاسبي يظهر فقط عند وجود `journalEntryId`،
+  /// وزر حركة الصنف يظهر فقط إذا كانت كل بنود الفاتورة لصنف واحد معروف.
+  List<EntrySmartAction> _invoiceSmartActions(InvoiceModel inv) {
+    final actions = <EntrySmartAction>[];
+    final entryId = inv.journalEntryId?.trim() ?? '';
+    if (entryId.isNotEmpty) {
+      actions.add(EntrySmartAction(
+        label: 'القيد المحاسبي',
+        icon: Icons.receipt_long,
+        onPressed: () => _openJournalEntry(entryId),
+      ));
+    }
+    final codes = inv.lines
+        .map((line) => line.productCode.trim())
+        .where((code) => code.isNotEmpty)
+        .toSet();
+    if (codes.length == 1) {
+      final code = codes.first;
+      actions.add(EntrySmartAction(
+        label: 'حركة الصنف',
+        icon: Icons.inventory_2_outlined,
+        onPressed: () => context.go('/inventory/item-card?productId=$code'),
+      ));
+    }
+    return actions;
   }
 
   Widget _journalEntryLink(String entryId) {

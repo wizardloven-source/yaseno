@@ -29,6 +29,7 @@ import 'package:ya_seen_erp_flutter/presentation/screens/ai/ai_chat_screen.dart'
 // المحاسبة (Accounting)
 // ============================================================
 import 'package:ya_seen_erp_flutter/presentation/screens/accounting/journal_entry_list_screen.dart';
+import 'package:ya_seen_erp_flutter/presentation/screens/accounting/journal_dashboard_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/accounting/create_journal_entry_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/accounting/journal_entry_detail_screen.dart';
 import 'package:ya_seen_erp_flutter/presentation/screens/accounting/chart_of_accounts_screen.dart';
@@ -350,9 +351,24 @@ class AppRouter {
 
           // المحاسبة (Accounting)
           GoRoute(
+            path: '/accounting/journal-dashboard',
+            name: 'journal_dashboard',
+            builder: (context, state) => const JournalDashboardScreen(),
+          ),
+          GoRoute(
             path: '/journal-entries',
             name: 'journal_entries',
-            builder: (context, state) => const JournalEntryListScreen(),
+            builder: (context, state) {
+              // الفلاتر تصل من لوحة المحاسبة في الاستعلام فتُمرَّر للشاشة،
+              // فتُطبَّق على الخادم من أول تحميل بدل قائمة كاملة.
+              final query = state.uri.queryParameters;
+              return JournalEntryListScreen(
+                initialCurrency: query['currency'],
+                initialFromDate: _parseQueryDate(query['from_date']),
+                initialToDate: _parseQueryDate(query['to_date']),
+                initialKind: query['kind'],
+              );
+            },
           ),
           GoRoute(
             path: '/journal-entries/create',
@@ -1006,7 +1022,8 @@ class AppRouter {
   /// عامة (لا `_`) ليتمكن اختبار `route_permission_test.dart` من تثبيت الخريطة:
   /// خطأ صامت هنا — مسار يفلت من الحرس — لا يظهر في أي مكان آخر.
   static List<String>? requiredPermissionsFor(String route) {
-    if (route.startsWith('/journal-entries') ||
+    if (route.startsWith('/accounting/journal-dashboard') ||
+        route.startsWith('/journal-entries') ||
         route.startsWith('/general-ledger') ||
         route.startsWith('/chart-of-accounts') ||
         route.startsWith('/fiscal-periods') ||
@@ -1111,4 +1128,13 @@ class AppRouter {
     }
     return null;
   }
+}
+
+/// تحويل تاريخ من استعلام الرابط (YYYY-MM-DD) إلى DateTime، وإلا null.
+///
+/// نستعمل `DateTime.tryParse` لأنه لا يرمي استثناءً على رابط قديم أو مشوّه،
+/// فلا تتعطل شاشة القيود بسبب معامل رابط.
+DateTime? _parseQueryDate(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  return DateTime.tryParse(raw);
 }

@@ -974,6 +974,31 @@ async def import_entity(
         data_rows = raw_rows[header_index + 1:]
         data_rows = [r for r in data_rows if any(_clean(c) for c in r)]
 
+        # ── استبعاد الصفوف المختارة في «معاينة الاستيراد الذكية» ───────────
+        # تُرسل الواجهة قائمة ``exclude_rows`` بأرقام الصفوف بنفس ترقيم ورقة
+        # Excel الظاهر في النتائج (أي ``results[].row``). القيمة الافتراضية
+        # قائمة فارغة، وعندها يكون هذا المسار مطابقاً تماماً لما كان عليه قبل
+        # إضافة المعاينة. الصفوف المستبعدة لا تُذكر في النتائج ولا في العدّ،
+        # وتُحسب ``total`` من الصفوف الداخلة فعلاً في التنفيذ.
+        exclude_rows_raw = options_data.get("exclude_rows") or []
+        exclude_sheet_rows = set()
+        if isinstance(exclude_rows_raw, (list, tuple)):
+            for value in exclude_rows_raw:
+                try:
+                    exclude_sheet_rows.add(int(value))
+                except (TypeError, ValueError):
+                    continue
+
+        numbered_rows = [
+            (header_index + idx + 2, row) for idx, row in enumerate(data_rows)
+        ]
+        if exclude_sheet_rows:
+            numbered_rows = [
+                (sheet_row, row)
+                for sheet_row, row in numbered_rows
+                if sheet_row not in exclude_sheet_rows
+            ]
+
         username = current_user.get("username", "system")
         command_bus = bootstrap.container.resolve("command_bus") if entity in COMMAND_ENTITIES else None
 
@@ -982,7 +1007,7 @@ async def import_entity(
         failed = 0
         start = datetime.now()
 
-        for idx, row in enumerate(data_rows):
+        for idx, (sheet_row, row) in enumerate(numbered_rows):
             # تعداد كبير الحجم: نحافظ على الاستمرارية عبر صفوف غير قابلة للفشل الشامل.
             try:
                 values: Dict[str, str] = {}
@@ -997,7 +1022,7 @@ async def import_entity(
                         message = IMPORTERS[entity](command_bus, uow, values, username, options_data)
                     warnings = list(_ROW_WARNINGS)
                 row_result: Dict[str, Any] = {
-                    "row": header_index + idx + 2,
+                    "row": sheet_row,
                     "ok": True,
                     "message": message,
                 }
@@ -1006,12 +1031,12 @@ async def import_entity(
                 results.append(row_result)
                 success += 1
             except ImportRowError as e:
-                results.append({"row": header_index + idx + 2, "ok": False, "message": str(e)})
+                results.append({"row": sheet_row, "ok": False, "message": str(e)})
                 failed += 1
             except IntegrityError as e:
                 logger.debug(f"import row {idx} integrity conflict: {type(e).__name__}")
                 results.append({
-                    "row": header_index + idx + 2,
+                    "row": sheet_row,
                     "ok": False,
                     "message": "صف مرفوض: ينتهك قيداً فريداً في قاعدة البيانات (قيمة مكررة)",
                 })
@@ -1021,7 +1046,7 @@ async def import_entity(
                 msg = str(e)
                 if len(msg) > 300:
                     msg = msg[:300]
-                results.append({"row": header_index + idx + 2, "ok": False, "message": msg})
+                results.append({"row": sheet_row, "ok": False, "message": msg})
                 failed += 1
 
         return ApiResponse(
@@ -1029,7 +1054,7 @@ async def import_entity(
             message=f"اكتمل الاستيراد: {success} ناجح، {failed} مرفوض",
             data={
                 "entity": entity,
-                "total": len(data_rows),
+                "total": len(numbered_rows),
                 "success": success,
                 "failed": failed,
                 "durationMs": (datetime.now() - start).total_seconds() * 1000,

@@ -95,6 +95,9 @@ class _SidebarWidgetState extends State<SidebarWidget> {
         title: 'المحاسبة والمالية',
         icon: Icons.menu_book_outlined,
         items: [
+          if (_canShow(context, ['post_entry', 'manage_accounts']))
+            const _SidebarItem(Icons.dashboard_outlined, 'لوحة المحاسبة',
+                '/accounting/journal-dashboard'),
           if (_canShow(context, ['post_entry', 'create_entry']))
             const _SidebarItem(
                 Icons.post_add_outlined, 'قيود اليومية', '/journal-entries'),
@@ -324,7 +327,8 @@ class _SidebarWidgetState extends State<SidebarWidget> {
   String _groupForRoute(String route) {
     if (route == '/') return '';
     const map = <String, String>{
-      'accounting': '/journal-entries,/chart-of-accounts,/general-ledger,'
+      'accounting': '/accounting/journal-dashboard,/journal-entries,'
+          '/chart-of-accounts,/general-ledger,'
           '/opening-balances,/fiscal-periods,/recurring-entries,/accounts',
       'sales': '/pos,/invoices,/sales,/returns/sales',
       'purchasing': '/purchase-orders,/purchase,/returns/purchases,/inventory,'

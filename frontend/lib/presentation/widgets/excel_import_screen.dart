@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
 import '../../services/import/excel_import_engine.dart';
 import '../../services/import/import_definitions.dart';
+import '../../services/import/import_preview_classifier.dart';
 import '../../presentation/widgets/app_toast.dart';
 import '../../presentation/widgets/app_table.dart';
 
@@ -45,7 +46,8 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
   final ApiService _api = ApiService();
   String _baseCurrency = 'USD';
 
-  int _step = 0; // 0 = اختيار، 1 = مطابقة، 2 = تقدم، 3 = نتيجة
+  // 0 = اختيار الملف، 1 = مطابقة الأعمدة، 2 = المعاينة الذكية، 3 = تقدم، 4 = نتيجة
+  int _step = 0;
 
   // حالة الملف
   String? _fileName;
@@ -54,6 +56,9 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
 
   // حالة المطابقة
   final Map<String, int> _mapping = {};
+
+  // حالة المعاينة الذكية: أرقام صفوف ورقة الإكسل التي استبعدها المستخدم.
+  final Set<int> _excludedRows = {};
 
   // حالة الاستيراد
   bool _importing = false;
@@ -131,6 +136,9 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
     final analysis = _analysis;
     if (analysis == null) return;
 
+    // أرقام الصفوف المستبعدة بترقيم ورقة الإكسل (كما يعيدها الخادم).
+    final excluded = _excludedRows.toList()..sort();
+
     if (widget.serverImport) {
       final bytes = _fileBytes;
       if (bytes == null) {
@@ -138,9 +146,9 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
         return;
       }
       setState(() {
-        _step = 2;
+        _step = 3;
         _done = 0;
-        _total = analysis.rows.length;
+        _total = analysis.rows.length - excluded.length;
         _summary = null;
         _importing = true;
       });
@@ -152,6 +160,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
           headerRow: analysis.headerIndex,
           baseCurrency: _baseCurrency,
           updateExisting: _updateExisting,
+          excludeRows: excluded,
         );
         if (!mounted) return;
         setState(() {
@@ -166,14 +175,14 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 600));
-      if (mounted) setState(() => _step = 3);
+      if (mounted) setState(() => _step = 4);
       return;
     }
 
     setState(() {
-      _step = 2;
+      _step = 3;
       _done = 0;
-      _total = analysis.rows.length;
+      _total = analysis.rows.length - excluded.length;
       _summary = null;
       _importing = true;
     });
@@ -184,6 +193,8 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
       rows: analysis.rows,
       columnMapping: _mapping,
       baseCurrency: _baseCurrency,
+      headerIndex: analysis.headerIndex,
+      excludeRows: excluded,
       onProgress: (done, total) {
         if (mounted) setState(() => _done = done);
       },
@@ -196,7 +207,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
         _importing = false;
       });
       await Future<void>.delayed(const Duration(milliseconds: 600));
-      if (mounted) setState(() => _step = 3);
+      if (mounted) setState(() => _step = 4);
     }
   }
 
@@ -247,12 +258,13 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
     const labels = [
       'اختيار الملف',
       'مطابقة الأعمدة',
+      'المعاينة الذكية',
       'الاستيراد',
       'النتيجة',
     ];
     return Row(
       children: [
-        for (var i = 0; i < 4; i++) ...[
+        for (var i = 0; i < labels.length; i++) ...[
           Expanded(
             child: Column(
               children: [
@@ -294,7 +306,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
               ],
             ),
           ),
-          if (i < 3)
+          if (i < labels.length - 1)
             Container(
               width: 12,
               height: 2,
@@ -313,6 +325,8 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
       case 1:
         return _buildMappingStep();
       case 2:
+        return _buildSmartPreviewStep();
+      case 3:
         return _buildProgressStep();
       default:
         return _buildResultStep();
@@ -466,6 +480,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
                   setState(() {
                     _analysis = null;
                     _fileName = null;
+                    _excludedRows.clear();
                     _step = 0;
                   });
                 },
@@ -477,17 +492,24 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
             Expanded(
               child: ElevatedButton.icon(
                 onPressed: mappedRequired == required.length
-                    ? _startImport
+                    ? _openSmartPreview
                     : null,
                 icon: const Icon(Icons.play_arrow),
-                label: Text(
-                    _importing ? 'جارٍ الاستيراد...' : 'بدء الاستيراد (${analysis.rows.length} صف)'),
+                label: const Text('المعاينة الذكية والاستيراد'),
               ),
             ),
           ],
         ),
       ],
     );
+  }
+
+  /// يفتح خطوة المعاينة الذكية (تصنيف الصفوف قبل أي إرسال للخادم).
+  void _openSmartPreview() {
+    setState(() {
+      _excludedRows.clear();
+      _step = 2;
+    });
   }
 
   Widget _buildMappingPanel() {
@@ -667,7 +689,255 @@ child: DataTable(
     );
   }
 
-  // ------------------------------------------------------------------ الخطوة 2
+  // ------------------------------------------------------- الخطوة 2: المعاينة الذكية
+
+  /// لون حالة الصف في المعاينة الذكية.
+  Color _previewStatusColor(PreviewRowStatus status) {
+    switch (status) {
+      case PreviewRowStatus.valid:
+        return Colors.green;
+      case PreviewRowStatus.warning:
+        return Colors.orange;
+      case PreviewRowStatus.rejected:
+        return Theme.of(context).colorScheme.error;
+    }
+  }
+
+  /// تسمية حالة الصف في المعاينة الذكية.
+  String _previewStatusLabel(PreviewRowStatus status) {
+    switch (status) {
+      case PreviewRowStatus.valid:
+        return 'صالح';
+      case PreviewRowStatus.warning:
+        return 'تحذير';
+      case PreviewRowStatus.rejected:
+        return 'مرفوض';
+    }
+  }
+
+  /// تصنيف صفوف الملف الحالي (يُعاد حسابه عند كل بناء؛ الحساب رخيص).
+  ImportPreviewResult? get _previewResult {
+    final analysis = _analysis;
+    if (analysis == null) return null;
+    return ImportPreviewClassifier.classify(
+      rows: analysis.rows,
+      headerIndex: analysis.headerIndex,
+      mapping: _mapping,
+    );
+  }
+
+  Widget _buildSmartPreviewStep() {
+    final analysis = _analysis;
+    final preview = _previewResult;
+    if (analysis == null || preview == null) {
+      return const Center(child: Text('لا توجد بيانات'));
+    }
+
+    // الصفوف القابلة للاستيراد فقط هي التي يمكن استبعادها.
+    final excluded = _excludedRows;
+    final willImport = preview.rows
+        .where((r) => r.importable && !excluded.contains(r.rowNumber))
+        .length;
+
+    return Column(
+      children: [
+        Card(
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Icon(Icons.fact_check_outlined,
+                    color: Theme.of(context).colorScheme.tertiary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'فحصت المعاينة ${preview.total} صفاً قبل الإرسال: '
+                    '${preview.validCount} صالح · ${preview.warningCount} تحذير · '
+                    '${preview.rejectedCount} مرفوض. الصفوف المرفوضة لا تُستورد تلقائياً.',
+                    style: TextStyle(
+                        fontSize: 13,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            _resultChip('صالح', '${preview.validCount}', Colors.green),
+            _resultChip('تحذير', '${preview.warningCount}', Colors.orange),
+            _resultChip('مرفوض', '${preview.rejectedCount}', Colors.red),
+            _resultChip('سيُستورد', '$willImport', Colors.blueGrey),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Text(
+                      'معاينة الصفوف قبل الاستيراد (أزل التحديد لاستبعاد صف)',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(child: _buildSmartPreviewTable(preview)),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => setState(() => _step = 1),
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('المطابقة'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: willImport > 0 ? _startImport : null,
+                icon: const Icon(Icons.play_arrow),
+                label: Text('بدء الاستيراد ($willImport صف)'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSmartPreviewTable(ImportPreviewResult preview) {
+    final analysis = _analysis!;
+    // تحديد عدد الصفوف المعروضة لتجنّب بناء جدول ضخم دفعة واحدة.
+    const maxShown = 200;
+    final shown = preview.rows.length > maxShown
+        ? preview.rows.sublist(0, maxShown)
+        : preview.rows;
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.vertical,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: AppTableSurface(
+          child: DataTable(
+            headingRowHeight: 36,
+            dataRowMinHeight: 32,
+            dataRowMaxHeight: 32,
+            columnSpacing: 14,
+            columns: [
+              const DataColumn(
+                  label: Text('استبعاد', style: TextStyle(fontSize: 12))),
+              const DataColumn(
+                  label: Text('الصف', style: TextStyle(fontSize: 12))),
+              const DataColumn(
+                  label: Text('الحالة', style: TextStyle(fontSize: 12))),
+              const DataColumn(
+                  label: Text('الملاحظات', style: TextStyle(fontSize: 12))),
+              for (var h = 0; h < analysis.headers.length; h++)
+                DataColumn(
+                  label: Text(
+                    '${_letter(h)}${analysis.headers[h].length > 10 ? '\n${analysis.headers[h]}' : ''}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+            ],
+            rows: [
+              for (final r in shown)
+                DataRow(
+                  // خلفية مميّزة بصرياً: المرفوض أحمر، والتحذيري برتقالي باهت.
+                  color: WidgetStatePropertyAll<Color?>(
+                    r.status == PreviewRowStatus.rejected
+                        ? _previewStatusColor(r.status).withValues(alpha: 0.10)
+                        : r.status == PreviewRowStatus.warning
+                            ? _previewStatusColor(r.status)
+                                .withValues(alpha: 0.08)
+                            : null,
+                  ),
+                  cells: [
+                    DataCell(
+                      Checkbox(
+                        value: r.importable &&
+                            !_excludedRows.contains(r.rowNumber),
+                        onChanged: r.importable
+                            ? (v) => setState(() {
+                                  if (v == true) {
+                                    _excludedRows.remove(r.rowNumber);
+                                  } else {
+                                    _excludedRows.add(r.rowNumber);
+                                  }
+                                })
+                            : null,
+                      ),
+                    ),
+                    DataCell(Text('${r.rowNumber}',
+                        style: const TextStyle(fontSize: 11))),
+                    DataCell(
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: _previewStatusColor(r.status)
+                              .withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          _previewStatusLabel(r.status),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: _previewStatusColor(r.status),
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                    DataCell(
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 220),
+                        child: Text(
+                          r.issues.join(' · '),
+                          style: const TextStyle(fontSize: 11),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    for (var h = 0; h < analysis.headers.length; h++)
+                      DataCell(
+                        Text(
+                          r.values['col$h'] ?? '',
+                          style: const TextStyle(fontSize: 11),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        placeholder: true,
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ الخطوة 3
   Widget _buildProgressStep() {
     final progress = _total == 0 ? 0.0 : _done / _total;
     return Center(
@@ -771,6 +1041,7 @@ child: DataTable(
                       _analysis = null;
                       _fileName = null;
                       _summary = null;
+                      _excludedRows.clear();
                       _step = 0;
                     });
                   },

@@ -14,7 +14,25 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/status_chip.dart';
 
 class JournalEntryListScreen extends StatefulWidget {
-  const JournalEntryListScreen({super.key});
+  const JournalEntryListScreen({
+    super.key,
+    this.initialCurrency,
+    this.initialFromDate,
+    this.initialToDate,
+    this.initialKind,
+  });
+
+  /// فلاتر تصل من لوحة المحاسبة مع رابط التنقّل (عملة + نطاق تاريخ).
+  ///
+  /// تُقرأ من `GoRouterState.uri.queryParameters` في الراوتر وتُمرَّر هنا،
+  /// فتُطبَّق على الخادم مباشرةً عند أول تحميل — أي أن التفصيل يفتح بنفس
+  /// الفلترة التي كانت على اللوحة، لا بقائمة كاملة.
+  final String? initialCurrency;
+  final DateTime? initialFromDate;
+  final DateTime? initialToDate;
+
+  /// نوع الدفتر القادم من بطاقة اللوحة (sales/purchases/cash/bank/other).
+  final String? initialKind;
 
   @override
   State<JournalEntryListScreen> createState() => _JournalEntryListScreenState();
@@ -26,10 +44,16 @@ class _JournalEntryListScreenState extends State<JournalEntryListScreen> {
   String _searchText = '';
   DateTime? _fromDate;
   DateTime? _toDate;
+  String? _currency;
+  String? _kind;
 
   @override
   void initState() {
     super.initState();
+    _currency = widget.initialCurrency;
+    _fromDate = widget.initialFromDate;
+    _toDate = widget.initialToDate;
+    _kind = widget.initialKind;
     _loadEntries();
   }
 
@@ -44,6 +68,8 @@ class _JournalEntryListScreenState extends State<JournalEntryListScreen> {
       isPosted: _statusFilter == 'all' ? null : _statusFilter == 'posted',
       fromDate: _fromDate,
       toDate: _toDate,
+      currency: _currency,
+      kind: _kind,
     );
   }
 
@@ -179,6 +205,29 @@ class _JournalEntryListScreenState extends State<JournalEntryListScreen> {
             ),
           ),
           
+          // شريحة الدفتر المختار من اللوحة: تبقى ظاهرة حتى يُرفع الفلتر،
+          // فالمستخدم يعرف أن ما يراه مقيَّد بنوع قيد بعينه.
+          if (_kind != null && _kind!.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppDimens.s3,
+                vertical: 6,
+              ),
+              color: AppColors.surfaceContainerHigh,
+              child: Row(
+                children: [
+                  Chip(
+                    label: Text('الدفتر: ${_kindLabel(_kind!)}'),
+                    onDeleted: () {
+                      setState(() => _kind = null);
+                      _loadEntries();
+                    },
+                  ),
+                ],
+              ),
+            ),
+
           Expanded(
             child: Consumer<AccountingProvider>(
               builder: (context, provider, child) {
@@ -224,6 +273,19 @@ class _JournalEntryListScreenState extends State<JournalEntryListScreen> {
         ],
       ),
     );
+  }
+
+  /// تسمية نوع الدفتر بالعربية — مطابقة لتسميات بطاقات اللوحة في الخادم
+  /// (`_JOURNAL_KIND_LABELS`)، وأي مفتاح غير معروف يُعرض كما هو.
+  String _kindLabel(String kind) {
+    const labels = <String, String>{
+      'sales': 'قيود المبيعات',
+      'purchases': 'قيود المشتريات',
+      'cash': 'قيود الصندوق',
+      'bank': 'قيود البنك',
+      'other': 'قيود أخرى',
+    };
+    return labels[kind] ?? kind;
   }
 
   Widget _buildEntryCard(JournalEntry entry) {

@@ -27,33 +27,115 @@ async def list_journal_entries(
     is_posted: Optional[bool] = Query(None),
     from_date: Optional[date] = Query(None),
     to_date: Optional[date] = Query(None),
+    currency: Optional[str] = Query(None, min_length=1, max_length=3),
+    kind: Optional[str] = Query(None, min_length=1, max_length=20),
     current_user: dict = Depends(get_current_user),
     # SECURITY: was require_permission("view_journal_entry"), which is not in
     # the seed catalogue, so this gate could never pass for a non-super-admin.
     # The catalogue code is "accounting.view_entry".
     _auth: object = require_permission("accounting.view_entry"),
 ):
+    """
+    قائمة القيود مع ترقيم صفحات وفلاتر (الحالة، التاريخ، العملة).
+
+    فلتر ``currency`` يُبقي القيود التي تحتوي سطراً واحداً على الأقل بتلك
+    العملة؛ وهو نفس الفلتر الذي تُفتح به القائمة عند النقر على بطاقة في
+    لوحة المحاسبة، فيتطابق ما يُعرض مع ما طُلب من اللوحة.
+
+    فلتر ``kind`` (sales / purchases / cash / bank / other) يستخدم نفس تصنيف
+    لوحة المحاسبة حرفياً (نفس شروط CASE في ``get_journal_dashboard``)، فما
+    يُعرض في القائمة هو بعينه ما عُدَّ في البطاقة؛ بدونه كان النقر على بطاقة
+    «المشتريات» يفتح كل القيود، وهو ما لا يطابق رقم البطاقة.
+    """
     try:
         with bootstrap.uow() as uow:
             repo = uow.journal_entries
-            entries = repo.list_all(
-                limit=limit, offset=offset,
-                is_posted=is_posted,
-                from_date=from_date,
-                to_date=to_date,
+            from core.infrastructure.db.models.account_model import (
+                AccountModel,
+                JournalEntryModel,
+                JournalLineModel,
             )
+            from sqlalchemy import case, select, func, exists
+            from sqlalchemy.orm import selectinload
 
-            from core.infrastructure.db.models.account_model import JournalEntryModel
-            from sqlalchemy import select, func
-            count_query = select(func.count()).select_from(JournalEntryModel)
+            conditions = []
             if is_posted is not None:
-                count_query = count_query.where(JournalEntryModel.is_posted == is_posted)
+                conditions.append(JournalEntryModel.is_posted == is_posted)
             if from_date:
-                count_query = count_query.where(JournalEntryModel.entry_date >= from_date)
+                conditions.append(JournalEntryModel.entry_date >= from_date)
             if to_date:
-                count_query = count_query.where(JournalEntryModel.entry_date <= to_date)
+                conditions.append(JournalEntryModel.entry_date <= to_date)
+            if currency:
+                conditions.append(
+                    exists(
+                        select(1)
+                        .select_from(JournalLineModel)
+                        .where(
+                            JournalLineModel.journal_entry_id == JournalEntryModel.id,
+                            func.upper(JournalLineModel.currency) == currency.upper(),
+                        )
+                    )
+                )
+            if kind:
+                # نفس CASE المستخدم في لوحة المحاسبة، فالتصنيف مصدره واحد.
+                bank_exists = exists(
+                    select(1)
+                    .select_from(JournalLineModel)
+                    .join(
+                        AccountModel,
+                        AccountModel.id == JournalLineModel.account_id,
+                    )
+                    .where(
+                        JournalLineModel.journal_entry_id == JournalEntryModel.id,
+                        AccountModel.code.like(f"{_BANK_ACCOUNT_CODE_PREFIX}%"),
+                    )
+                )
+                kind_expr = case(
+                    (
+                        func.lower(func.coalesce(
+                            JournalEntryModel.transaction_type, ''
+                        )) == 'sales',
+                        'sales',
+                    ),
+                    (
+                        func.lower(func.coalesce(
+                            JournalEntryModel.transaction_type, ''
+                        )).in_(
+                            ('purchase', 'purchase_receipt', 'supplier_invoice')
+                        ),
+                        'purchases',
+                    ),
+                    (
+                        func.lower(func.coalesce(
+                            JournalEntryModel.transaction_type, ''
+                        )).in_(
+                            ('payment', 'transfer', 'settlement', 'fund_opening',
+                             'opening_balance', 'inventory_opening')
+                        ),
+                        'cash',
+                    ),
+                    (bank_exists, 'bank'),
+                    else_='other',
+                )
+                conditions.append(kind_expr == kind.lower())
+
+            count_query = select(func.count()).select_from(JournalEntryModel)
+            for condition in conditions:
+                count_query = count_query.where(condition)
             total = uow.session.execute(count_query).scalar() or 0
-            
+
+            list_query = (
+                select(JournalEntryModel)
+                .options(selectinload(JournalEntryModel.lines))
+                .order_by(JournalEntryModel.entry_date.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+            for condition in conditions:
+                list_query = list_query.where(condition)
+            models = uow.session.execute(list_query).unique().scalars().all()
+            entries = [repo._model_to_domain(m) for m in models]
+
             result = []
             for entry in entries:
                 result.append({
@@ -76,6 +158,13 @@ async def list_journal_entries(
                     'limit': limit,
                     'offset': offset,
                     'has_more': offset + limit < total,
+                    'filters': {
+                        'is_posted': is_posted,
+                        'from_date': from_date.isoformat() if from_date else None,
+                        'to_date': to_date.isoformat() if to_date else None,
+                        'currency': currency.upper() if currency else None,
+                        'kind': kind.lower() if kind else None,
+                    },
                 }
             )
     except (HTTPException, PermissionDeniedError):
@@ -95,11 +184,44 @@ async def get_journal_entry(entry_id: str, current_user: dict = Depends(get_curr
             if not entry:
                 return ApiResponse(success=False, message="القيد غير موجود")
             
+            # الفاتورة المرتبطة (إن وُجدت) عبر `invoices.journal_entry_id`.
+            # نُعيد المعرّف والرقم فقط، لأن الواجهة تحتاجهما لزر انتقال واحد
+            # («الفاتورة») في شريط سياق القيد؛ بلا ارتباط يبقى الحقل None ولا
+            # يظهر أي زر وهمي.
+            linked_invoice = None
+            try:
+                invoice_repo = getattr(uow, 'invoices', None)
+                if invoice_repo is not None:
+                    invoice = invoice_repo.get_by_journal_entry_id(str(entry.id))
+                    if invoice is not None:
+                        # كود الصنف يُضمَّن فقط إذا كانت كل بنود الفاتورة لصنف
+                        # واحد معروف، لأن شاشة كشف حركة الصنف تعمل على صنف
+                        # واحد؛ وإلا فزر «حركة الصنف» سيكون مضلّلاً.
+                        codes = {
+                            str(getattr(line, 'product_code', '') or '').strip()
+                            for line in (getattr(invoice, 'lines', None) or [])
+                        }
+                        codes.discard('')
+                        linked_invoice = {
+                            'id': str(invoice.id.value),
+                            'number': str(invoice.number) if invoice.number else None,
+                            'product_code': codes.pop() if len(codes) == 1 else None,
+                        }
+            except Exception:
+                # الارتباط تحسين عرض: تعذّر قراءته لا يُفشل جلب القيد.
+                linked_invoice = None
+
             result = {
                 'id': str(entry.id),
                 'date': entry.date.isoformat(),
                 'description': entry.description,
                 'is_posted': entry.is_posted,
+                # يُستخدمان في «شريط سياق القيد» بالواجهة: النوع للتصنيف،
+                # والمرجع لبناء زر انتقال إلى المستند المُنشئ (فاتورة/استلام).
+                'transaction_type': entry.transaction_type,
+                'reference': entry.reference,
+                'number': getattr(entry, 'number', None),
+                'linked_invoice': linked_invoice,
                 'total_debit': float(entry.total_debit),
                 'total_credit': float(entry.total_credit),
                 'lines': [
@@ -909,4 +1031,250 @@ async def run_due_recurring_entries(
         raise
     except Exception as e:
         logger.error(f"Error running due recurring entries: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
+# =============================================================================
+# لوحة المحاسبة — بطاقات لكل دفتر قيود (مبيعات / مشتريات / صندوق / بنك)
+# =============================================================================
+
+# سبب التصنيف: لا يوجد في قاعدة البيانات حقل «نوع الدفتر»، وإنما
+# ``journal_entries.transaction_type`` فقط. القيم المستخدمة فعلياً في الشيفرة
+# (تمّ حصرها بالبحث في core/) هي:
+#   sales, payment, purchase, purchase_receipt, supplier_invoice, transfer,
+#   settlement, fund_opening, inventory_opening, opening_balance, recurring,
+#   payroll_posting, work_order_issue/receipt/variance, project_revenue,
+#   project_cogs
+# ولا وجود لقيمة «bank» أصلاً. لذلك تُصنَّف القيود داخل استعلام اللوحة نفسه
+# عبر CASE صريح: المبيعات، ثم المشتريات، ثم الصندوق، ثم «البنك» لكل قيد يلمس
+# حساباً بنكياً (كوده يبدأ بـ 104 حسب دليل الحسابات الافتراضي في
+# core/bootstrap/seed.py)، ثم «أخرى» لما تبقّى من أنواع معروفة كالرواتب
+# والمشاريع. التصنيف مُعلن هنا ولا يُخفي شيئاً، لأن الردّ يُظهر لكل بطاقة
+# النوع الذي جُمعت فيه، والواجهة تبني البطاقات من الردّ لا من قائمة ثابتة.
+
+# ترتيب العرض الثابت للبطاقات، ويُضاف أي نوع آخر يظهر في البيانات بعده.
+_JOURNAL_KIND_ORDER = ["sales", "purchases", "cash", "bank", "other"]
+
+_JOURNAL_KIND_LABELS = {
+    "sales": "قيود المبيعات",
+    "purchases": "قيود المشتريات",
+    "cash": "قيود الصندوق",
+    "bank": "قيود البنك",
+    "other": "قيود أخرى",
+}
+
+# بادئة أكواد الحسابات البنكية في الدليل الافتراضي (1040 = البنك).
+_BANK_ACCOUNT_CODE_PREFIX = "104"
+
+
+def _period_status_for(uow, moment) -> tuple:
+    """
+    حالة إغلاق الفترة المالية التي يقع فيها ``moment``.
+
+    تُرجع زوجاً (الحالة، اسم الفترة). الحالة إحدى: closed / open / unknown.
+    القراءة تمرّ بمستودع الفترات المالية داخل نفس معاملة اللوحة، فلا تتكرّر
+    قاعدة اكتشاف الفترة خارج طبقة البنية التحتية.
+    """
+    if moment is None:
+        return ("unknown", None)
+    period = uow.periods.get_period_by_date(moment)
+    if period is None:
+        return ("unknown", None)
+    # الاسم قد يكون مرجع فترة (PeriodReference) لا نصاً؛ نُخرجه نصاً صالحاً
+    # للتسلسل في الردّ.
+    name = period.name
+    return ("closed" if period.is_closed else "open", str(name) if name else None)
+
+
+@router.get("/api/accounting/journal-dashboard", response_model=ApiResponse)
+async def get_journal_dashboard(
+    limit: int = Query(10, ge=1, le=50),
+    offset: int = Query(0, ge=0),
+    currency: Optional[str] = Query(None, min_length=1, max_length=3),
+    from_date: Optional[date] = Query(None),
+    to_date: Optional[date] = Query(None),
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("accounting.view_entry"),
+):
+    """
+    لوحة المحاسبة: بطاقة لكل دفتر قيود (مبيعات، مشتريات، صندوق، بنك).
+
+    لكل بطاقة: عدد المسودات، المبالغ المعلّقة (غير المرحّلة)، آخر تاريخ ترحيل،
+    وحالة إغلاق الفترة المالية التي يقع فيها آخر قيد. التجميع يحدث في قاعدة
+    البيانات (GROUP BY) لا في بايثون، والصفحات عبر limit/offset.
+
+    حالة الفترة المالية تُقرأ عبر مستودع الفترات المالية داخل نفس المعاملة،
+    فلا استعلام نصّي موازٍ على جدول الفترات هنا.
+
+    ملاحظة مهمة عن العملة: فلتر ``currency`` يقيّد مبالغ البطاقات فقط لأن
+    المبالغ تُجمع من ``journal_lines.currency``؛ أما العدّادات (المسودات
+    والمرحّل) فتبقى لكل عملة، لأن القيد الواحد قد يحمل أسطراً بأكثر من عملة.
+    """
+    try:
+        from sqlalchemy import text
+
+        # شرط التاريخ يُطبَّق في الاستعلام نفسه حتى لا يختلف العدّ عن المجموع.
+        date_clause = ""
+        params: dict = {}
+        if from_date:
+            date_clause += " AND DATE(je.entry_date) >= :from_date"
+            params["from_date"] = from_date
+        if to_date:
+            date_clause += " AND DATE(je.entry_date) <= :to_date"
+            params["to_date"] = to_date
+
+        query = text(
+            """
+            WITH entry_kind AS (
+                SELECT
+                    je.id,
+                    je.is_posted,
+                    je.posted_at,
+                    je.entry_date,
+                    CASE
+                        WHEN LOWER(COALESCE(je.transaction_type, '')) = 'sales'
+                            THEN 'sales'
+                        WHEN LOWER(COALESCE(je.transaction_type, '')) IN
+                            ('purchase', 'purchase_receipt', 'supplier_invoice')
+                            THEN 'purchases'
+                        WHEN LOWER(COALESCE(je.transaction_type, '')) IN
+                            ('payment', 'transfer', 'settlement', 'fund_opening',
+                             'opening_balance', 'inventory_opening')
+                            THEN 'cash'
+                        WHEN EXISTS (
+                            SELECT 1
+                            FROM journal_lines jl2
+                            JOIN accounts a2 ON a2.id = jl2.account_id
+                            WHERE jl2.journal_entry_id = je.id
+                              AND a2.code LIKE :bank_prefix
+                        ) THEN 'bank'
+                        ELSE 'other'
+                    END AS kind
+                FROM journal_entries je
+                WHERE 1 = 1
+                """
+            + date_clause
+            + """
+            )
+            SELECT
+                k.kind AS kind,
+                COUNT(DISTINCT k.id) FILTER (WHERE k.is_posted = FALSE) AS draft_count,
+                COUNT(DISTINCT k.id) FILTER (WHERE k.is_posted = TRUE) AS posted_count,
+                MAX(k.posted_at) AS last_posted_at,
+                MAX(k.entry_date) AS last_entry_date,
+                COALESCE(SUM(jl.debit_amount) FILTER (WHERE k.is_posted = FALSE), 0)
+                    AS pending_debit,
+                COALESCE(SUM(jl.credit_amount) FILTER (WHERE k.is_posted = FALSE), 0)
+                    AS pending_credit
+            FROM entry_kind k
+            LEFT JOIN journal_lines jl
+                ON jl.journal_entry_id = k.id
+                -- تحويل صريح لأن psycopg لا يستنتج نوع معامل قد يكون NULL
+                -- في `:currency IS NULL`، فيفشل الاستعلام كلياً.
+                AND (CAST(:currency AS VARCHAR(3)) IS NULL
+                     OR jl.currency = CAST(:currency AS VARCHAR(3)))
+            GROUP BY k.kind
+            """
+        )
+        params["bank_prefix"] = _BANK_ACCOUNT_CODE_PREFIX + "%"
+        params["currency"] = currency.upper() if currency else None
+
+        with bootstrap.uow() as uow:
+            rows = uow.session.execute(query, params).mappings().all()
+
+            # حالة إغلاق فترة آخر قيد لكل دفتر تُقرأ عبر مستودع الفترات المالية
+            # داخل نفس المعاملة التي جمعت البطاقات، فلا تتكرّر قاعدة اكتشاف
+            # الفترة في طبقة المسارات.
+            period_info = {}
+            for row in rows:
+                moment = row["last_entry_date"]
+                if moment is None:
+                    moment = row["last_posted_at"]
+                if hasattr(moment, "date"):
+                    moment = moment.date()
+                period_info[row["kind"] or "other"] = _period_status_for(uow, moment)
+
+        # نبدأ ببطاقات صفرية لكل دفتر معروف كي لا تختفي البطاقات عندما تكون
+        # الفترة المختارة فارغة؛ ثم تُملأ من نتائج التجميع.
+        buckets = {}
+        for known in _JOURNAL_KIND_ORDER:
+            buckets[known] = {
+                "kind": known,
+                "label": _JOURNAL_KIND_LABELS.get(known, known),
+                "draft_count": 0,
+                "posted_count": 0,
+                "pending_debit": 0.0,
+                "pending_credit": 0.0,
+                "pending_amount": 0.0,
+                "last_posting_date": None,
+                "last_entry_date": None,
+                "period_status": "unknown",
+                "period_name": None,
+                "currency": currency.upper() if currency else None,
+            }
+
+        for row in rows:
+            kind = (row["kind"] or "other")
+            last_posted = row["last_posted_at"]
+            last_entry = row["last_entry_date"]
+            last_posted_date = (
+                last_posted.date() if hasattr(last_posted, "date") else last_posted
+            )
+            last_entry_date = (
+                last_entry.date() if hasattr(last_entry, "date") else last_entry
+            )
+            period_status, period_name = period_info.get(kind, ("unknown", None))
+            pending_debit = Decimal(str(row["pending_debit"] or 0))
+            pending_credit = Decimal(str(row["pending_credit"] or 0))
+            buckets[kind] = {
+                "kind": kind,
+                "label": _JOURNAL_KIND_LABELS.get(kind, kind),
+                "draft_count": int(row["draft_count"] or 0),
+                "posted_count": int(row["posted_count"] or 0),
+                "pending_debit": float(pending_debit),
+                "pending_credit": float(pending_credit),
+                # المبلغ المعلّق = صافي المدين على المسودات (الطرف المدين هو
+                # القيمة المعتمدة للقيد غير المرحّل).
+                "pending_amount": float(pending_debit - pending_credit),
+                "last_posting_date": (
+                    last_posted_date.isoformat() if last_posted_date else None
+                ),
+                "last_entry_date": (
+                    last_entry_date.isoformat() if last_entry_date else None
+                ),
+                "period_status": period_status,
+                "period_name": period_name,
+                "currency": currency.upper() if currency else None,
+            }
+
+        # كل نوع معروف يُعرض ولو كان فارغاً، ثم يُلحق به أي نوع ظهر في البيانات.
+        ordered_keys = [k for k in _JOURNAL_KIND_ORDER if k in buckets]
+        ordered_keys += sorted(k for k in buckets if k not in _JOURNAL_KIND_ORDER)
+        all_cards = [buckets[k] for k in ordered_keys]
+
+        total = len(all_cards)
+        page = all_cards[offset:offset + limit]
+
+        return ApiResponse(
+            success=True,
+            message="تم جلب ملخص دفاتر القيود بنجاح",
+            data={
+                "items": page,
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+                "has_more": offset + limit < total,
+                # الفلاتر مُعادة في الردّ كي تنقلها الواجهة إلى شاشة التفصيل
+                # كما هي دون أن تعيد كتابة القيم.
+                "filters": {
+                    "currency": currency.upper() if currency else None,
+                    "from_date": from_date.isoformat() if from_date else None,
+                    "to_date": to_date.isoformat() if to_date else None,
+                },
+            },
+        )
+    except (HTTPException, PermissionDeniedError):
+        raise
+    except Exception as e:
+        logger.error(f"Error building journal dashboard: {e}", exc_info=True)
         return ApiResponse(success=False, message=str(e), errors=[str(e)])

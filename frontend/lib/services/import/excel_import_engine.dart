@@ -162,12 +162,21 @@ class ExcelImportEngine {
     required List<Map<String, String>> rows,
     required Map<String, int> columnMapping,
     String? baseCurrency,
+    int headerIndex = 0,
+    List<int> excludeRows = const [],
     void Function(int done, int total)? onProgress,
   }) async {
     final validators = buildValidators(type);
     final start = DateTime.now();
     final results = <RowResult>[];
     var success = 0;
+
+    // الصفوف التي استبعدها المستخدم من المعاينة الذكية (بترقيم ورقة الإكسل).
+    final excluded = excludeRows.toSet();
+    final work = <int>[
+      for (var i = 0; i < rows.length; i++)
+        if (!excluded.contains(headerIndex + i + 2)) i,
+    ];
 
     // تحميل الفهارس حسب نوع الكيان (مرة واحدة لكل استيراد).
     if (type == ImportEntityType.customers || type == ImportEntityType.invoices) {
@@ -177,9 +186,10 @@ class ExcelImportEngine {
       await _ensureProductIndex();
     }
 
-    for (var i = 0; i < rows.length; i++) {
+    for (var n = 0; n < work.length; n++) {
+      final i = work[n];
       final row = rows[i];
-      final rowNumber = i + 2; // +1 لصف الرأس
+      final rowNumber = headerIndex + i + 2; // رقم الصف في ورقة الإكسل (1-بعد)
       final values = _buildRowValues(row, fields, columnMapping);
 
       String? error;
@@ -227,18 +237,18 @@ class ExcelImportEngine {
         results.add(RowResult.failure(rowNumber, _cleanBackendError(e)));
       }
 
-      onProgress?.call(i + 1, rows.length);
+      onProgress?.call(n + 1, work.length);
 
       // إتاحة تنفّس للواجهة عند الاستيراد الكبير.
-      if ((i + 1) % 25 == 0) {
+      if ((n + 1) % 25 == 0) {
         await Future<void>.delayed(const Duration(milliseconds: 1));
       }
     }
 
     return ImportSummary(
-      total: rows.length,
+      total: work.length,
       success: success,
-      failed: rows.length - success,
+      failed: work.length - success,
       results: results,
       durationMs: DateTime.now().difference(start).inMilliseconds,
     );
@@ -254,6 +264,7 @@ class ExcelImportEngine {
     required int headerRow,
     String? baseCurrency,
     bool updateExisting = true,
+    List<int> excludeRows = const [],
   }) async {
     final response = await ApiService.staticPostMultipart(
       'import/${type.apiEndpoint}',
@@ -264,6 +275,8 @@ class ExcelImportEngine {
           'base_currency': baseCurrency ?? CurrencyHelper.baseCurrency,
           'update_existing': updateExisting,
           'header_row': headerRow,
+          // تُضاف فقط عند وجود صفوف مستبعدة حتى يبقى الطلب مطابقاً للسابق.
+          if (excludeRows.isNotEmpty) 'exclude_rows': excludeRows,
         }),
       },
     );
