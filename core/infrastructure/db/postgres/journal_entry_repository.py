@@ -22,7 +22,9 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import and_, or_, between, desc, asc, func, text
-from sqlalchemy.exc import StaleDataError
+# ✅ إصلاح الاستيراد: في SQLAlchemy 2.x يسكن StaleDataError في sqlalchemy.orm.exc
+# (حُذف من sqlalchemy.exc)، فكان الاستيراد القديم يُسقط تحميل المُستودع كاملاً.
+from sqlalchemy.orm.exc import StaleDataError
 
 from core.domain.accounting.entities import JournalEntry, JournalLine
 from core.domain.accounting.value_objects import (

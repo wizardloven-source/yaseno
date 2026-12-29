@@ -343,6 +343,13 @@ class ClosePeriodHandler(BaseHandler[ClosePeriodCommand, Dict[str, Any]]):
         logger.info(f"Closing period {command.period_name} by {command.closed_by}")
         
         with self._uow:
+            # ✅ P7: ربط خدمة الإقفال بمعاملة الطلب الحالية.
+            # كان مسار ناقل الأوامر لا يستدعي bind_transaction (المسارَان في
+            # api_routers/settings.py يفعلان ذلك)، فتعود _own_commit() صحيحة
+            # ويُرحَّل كل قيد إقفال بـ commit مستقل — أي إقفال غير ذرّي.
+            # الربط هنا يجعل المسارين متكافئين: commit واحد أو تراجع عن الكل.
+            self._closing_service.bind_transaction(self._uow)
+
             result = self._closing_service.close_period(
                 period_name=command.period_name,
                 closed_by=command.closed_by,
@@ -375,6 +382,10 @@ class OpenPeriodHandler(BaseHandler[OpenPeriodCommand, Dict[str, Any]]):
         logger.info(f"Opening period {command.period_name} by {command.opened_by}")
         
         with self._uow:
+            # ✅ P7: نفس ربط ClosePeriodHandler — القيود العكسية تُرحّل داخل
+            # معاملة واحدة بدل commit مستقل لكل قيد.
+            self._closing_service.bind_transaction(self._uow)
+
             result = self._closing_service.reopen_period(
                 period_name=command.period_name,
                 reopened_by=command.opened_by,
