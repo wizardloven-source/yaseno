@@ -609,6 +609,9 @@ class ClosingService:
         self._fiscal_service = fiscal_service
         self._clock = get_clock()
         
+        # ✅ P4: معاملة الطلب الجارية (None = إقفال بمعاملة مستقلة كما كان)
+        self._uow = None
+
         # حسابات الإقفال (قابلة للتخصيص)
         self._income_summary_account = income_summary_account or AccountCode("3990")
         self._retained_earnings_account = retained_earnings_account or AccountCode("3010")
@@ -617,6 +620,23 @@ class ClosingService:
         # تكوين AccountTypeAnalyzer
         AccountTypeAnalyzer.configure(account_repo)
     
+    def bind_transaction(self, uow) -> None:
+        """
+        ✅ P4: ربط خدمة الإقفال بمعاملة الطلب الجارية.
+
+        خدمة الإقفال كانت تُرحّل كل قيد إقفال بـ commit مستقل داخل محرك
+        الترحيل، فإذا فشل قيد لاحق أو انهار الطلب بقيت قيود إقفال جزئية
+        مرحّلة في قاعدة البيانات. عند تمرير uow الطلب هنا تُرحّل القيود
+        بـ commit=False ويتولّى المسار الواحد الـ commit أو التراجع كاملاً.
+        """
+        self._uow = uow
+        if self._posting_engine is not None and hasattr(self._posting_engine, "_uow"):
+            self._posting_engine._uow = uow
+
+    def _own_commit(self) -> bool:
+        """هل تُرحّل الخدمة قيودها بمعاملة مستقلة؟ (لا عند ربطها بمعاملة طلب)"""
+        return self._uow is None
+
     def set_accounting_settings(
         self,
         income_summary_account: AccountCode,
@@ -767,7 +787,12 @@ class ClosingService:
                 )
                 if revenue_entry:
                     closing_entries.append(revenue_entry)
-                    post_result = self._posting_engine.post(revenue_entry, closed_by, skip_save=True, force=True)
+                    # ✅ P4: عند ربط الخدمة بمعاملة الطلب تُرحّل القيود بلا commit
+                    # حتى يتولّى المسار الواحد الـ commit مرة واحدة في النهاية.
+                    post_result = self._posting_engine.post(
+                        revenue_entry, closed_by, skip_save=True, force=True,
+                        commit=self._own_commit()
+                    )
                     if post_result.success:
                         result.add_closing_entry(str(revenue_entry.id))
                         logger.info(f"✅ Revenue closing entry posted for {currency}: {revenue_entry.id}")
@@ -782,7 +807,10 @@ class ClosingService:
                 )
                 if expense_entry:
                     closing_entries.append(expense_entry)
-                    post_result = self._posting_engine.post(expense_entry, closed_by, skip_save=True, force=True)
+                    post_result = self._posting_engine.post(
+                        expense_entry, closed_by, skip_save=True, force=True,
+                        commit=self._own_commit()
+                    )
                     if post_result.success:
                         result.add_closing_entry(str(expense_entry.id))
                         logger.info(f"✅ Expense closing entry posted for {currency}: {expense_entry.id}")
@@ -797,7 +825,10 @@ class ClosingService:
                 )
                 if tax_entry:
                     closing_entries.append(tax_entry)
-                    post_result = self._posting_engine.post(tax_entry, closed_by, skip_save=True, force=True)
+                    post_result = self._posting_engine.post(
+                        tax_entry, closed_by, skip_save=True, force=True,
+                        commit=self._own_commit()
+                    )
                     if post_result.success:
                         result.add_closing_entry(str(tax_entry.id))
                         logger.info(f"✅ Tax closing entry posted for {currency}: {tax_entry.id}")
@@ -823,7 +854,10 @@ class ClosingService:
                     )
                     if summary_entry:
                         closing_entries.append(summary_entry)
-                        post_result = self._posting_engine.post(summary_entry, closed_by, skip_save=True, force=True)
+                        post_result = self._posting_engine.post(
+                            summary_entry, closed_by, skip_save=True, force=True,
+                            commit=self._own_commit()
+                        )
                         if post_result.success:
                             result.add_closing_entry(str(summary_entry.id))
                             logger.info(f"✅ Income summary closing entry posted for {currency}: {summary_entry.id}")
@@ -836,10 +870,14 @@ class ClosingService:
             
             # ✅ التحقق من نجاح جميع القيود
             if result.has_errors:
-                # التراجع عن جميع القيود
-                for entry in closing_entries:
-                    if entry.is_posted and not entry.reversed_entry_id:
-                        self._posting_engine.reverse(entry, "Rollback due to error", closed_by)
+                # ✅ P4: في المعاملة الذرّية لا حاجة لعكس القيود المُرحّلة — التراجع
+                # عن المعاملة كاملة يُلغيها. العكس يبقى فقط في الإقفال المستقل.
+                if self._own_commit():
+                    for entry in closing_entries:
+                        if entry.is_posted and not entry.reversed_entry_id:
+                            self._posting_engine.reverse(entry, "Rollback due to error", closed_by)
+                else:
+                    self._uow.rollback()
                 raise Exception("Closing failed with errors")
             
             # ✅ إغلاق الفترة (FiscalPeriod مجمّدة - يجب تعيين النتيجة)
@@ -1065,7 +1103,11 @@ class ClosingService:
             
             for entry in closing_entries:
                 if entry.is_posted and not entry.reversed_entry_id:
-                    self._posting_engine.reverse(entry, f"Period reopened: {reason}", reopened_by)
+                    # ✅ P4: عند ربط الخدمة بمعاملة الطلب تُرحّل قيود العكس بلا commit.
+                    self._posting_engine.reverse(
+                        entry, f"Period reopened: {reason}", reopened_by,
+                        commit=self._own_commit()
+                    )
                     reversed_count += 1
             
             logger.info(f"✅ Reversed {reversed_count} closing entries")

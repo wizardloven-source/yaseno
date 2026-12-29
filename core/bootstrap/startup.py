@@ -124,19 +124,18 @@ class Bootstrap:
         
         لا تُسقط هذه الخطوة الإقلاع عند الفشل: المحاسبة يجب أن تبقى متاحة
         حتى لو تعذّر توليد قيد دوري واحد، والأخطاء تُسجَّل فقط.
+
+        ✅ P4: صار التنفيذ عبر مدير المهام الموحّد
+        (``core.application.jobs.manager``) بدل منطق مكرّر هنا، حتى يكون
+        للإقلاع والزر اليدوي والمُشغّل الخارجي المسار نفسه.
         """
         try:
-            from core.application.accounting.recurring_service import (
-                process_due_recurring_entries,
-            )
-            
+            from core.application.jobs.manager import run_job
+
             command_bus = self._container.resolve("command_bus")
-            with self._session_factory.create_session() as rec_session:
-                stats = process_due_recurring_entries(
-                    rec_session, command_bus=command_bus
-                )
-                rec_session.commit()
-            
+            result = run_job("due_recurring_entries", self._session_factory, command_bus)
+            stats = result.stats
+
             if stats.get("generated"):
                 print(
                     "\n[RECURRING] Generated {} recurring entries at startup".format(
@@ -145,6 +144,8 @@ class Bootstrap:
                 )
             for err in stats.get("errors", []):
                 logger.warning(f"[RECURRING] {err}")
+            if result.error:
+                logger.warning(f"[RECURRING] Startup run skipped: {result.error}")
         except Exception as e:
             logger.warning(f"[RECURRING] Startup run skipped: {e}")
     
@@ -1592,6 +1593,9 @@ class Bootstrap:
                     from core.infrastructure.db.migrations.m508_audit_append_only import (
                         ensure_audit_append_only_schema,
                     )
+                    from core.infrastructure.db.migrations.m509_reconciliation_tables import (
+                        ensure_reconciliation_schema,
+                    )
                     from sqlalchemy import text
 
                     with self._session_factory.create_session() as uow_session:
@@ -1674,6 +1678,12 @@ class Bootstrap:
                         # يمنع UPDATE/DELETE على audit_logs. لا يمسّ الأعمدة
                         # القائمة التي تقرؤها /api/audit وواجهة Flutter.
                         ensure_audit_append_only_schema(uow_session)
+                        uow_session.commit()
+
+                        # M5.09 جداول التسوية البنكية (P4): كانت تُنشأ بأوامر
+                        # DDL داخل جسم كل طلب API، فتتزاحم الطلبات على قفل
+                        # الكتالوج وتُدخل DDL في معاملة البيانات نفسها.
+                        ensure_reconciliation_schema(uow_session)
                         uow_session.commit()
                     print(
                         "\n[MT] M3.5/3.7/3.8/3.10 + M5.00/5.01/5.02/5.03 raw schema "

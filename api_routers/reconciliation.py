@@ -12,12 +12,31 @@ from api_routers.shared.auth_deps import require_permission
 
 router = APIRouter(prefix="", tags=["reconciliation"])
 
+# علم في الذاكرة: بعد أول نجاح لإنشاء جداول التسوية لا تُنفَّذ أوامر DDL
+# مرة أخرى في الطلبات التالية (انظر _ensure_reconciliation_tables).
+_RECONCILIATION_TABLES_VERIFIED = False
+
 
 # =============================================================================
 # 30. BANK RECONCILIATION (التسوية البنكية)
 # =============================================================================
 
 def _ensure_reconciliation_tables(uow):
+    """شبكة أمان رخيصة: الجداول تُنشأ الآن عند الإقلاع (الهجرة M5.09).
+
+    كانت هذه الدالة تنفّذ أربعة أوامر ``CREATE TABLE IF NOT EXISTS`` داخل
+    جسم **كل طلب** API: أوامر DDL تأخذ قفلاً على كتالوج PostgreSQL،
+    فتتزاحم الطلبات المتزامنة على قفل واحد بلا داع، وتُدخل DDL في
+    المعاملة نفسها التي تكتب بيانات التسوية.
+
+    الآن الجداول تُنشأ في ``ensure_reconciliation_schema`` عند الإقلاع.
+    هذه الدالة تبقى شبكة أمان لقاعدة قديمة لم تُشغّل الهجرة: بعد أول
+    نجاح لا تُنفّذ شيئاً (علم في الذاكرة)، فلا تكلّف الطلبات اللاحقة
+    أي أمر على قاعدة البيانات.
+    """
+    global _RECONCILIATION_TABLES_VERIFIED
+    if _RECONCILIATION_TABLES_VERIFIED:
+        return
     from sqlalchemy import text
     statements = [
         "CREATE TABLE IF NOT EXISTS bank_statements ("
@@ -50,6 +69,7 @@ def _ensure_reconciliation_tables(uow):
     ]
     for stmt in statements:
         uow.session.execute(text(stmt))
+    _RECONCILIATION_TABLES_VERIFIED = True
 
 
 class CreateReconciliationRequest(BaseModel):

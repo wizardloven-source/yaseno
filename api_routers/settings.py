@@ -2056,10 +2056,15 @@ async def close_fiscal_period(period_id: str, current_user: dict = Depends(get_c
             closing_service = bootstrap.get_service("closing_service")
             if not closing_service:
                 return ApiResponse(success=False, message="Closing service not available")
+            # ✅ P4: ربط خدمة الإقفال بمعاملة الطلب — كل قيود الإقفال تُرحّل بلا
+            # commit ثم يُنفَّذ commit واحد في نهاية الكتلة، فأي فشل يتراجع عن الكل.
+            closing_service.bind_transaction(uow)
             result = closing_service.close_period(period_name, current_user.get("username", "system"), force=True)
             if result.success:
+                uow.commit()
                 return ApiResponse(success=True, message=f"تم إغلاق الفترة {period_name} بنجاح",
                                    data={"entries_created": result.entries_created})
+            uow.rollback()
             return ApiResponse(success=False, message="فشل إغلاق الفترة",
                                errors=result.errors if hasattr(result, 'errors') else [])
     except Exception as e:
@@ -2084,11 +2089,15 @@ async def reopen_fiscal_period(period_id: str, current_user: dict = Depends(get_
             closing_service = bootstrap.get_service("closing_service")
             if not closing_service:
                 return ApiResponse(success=False, message="Closing service not available")
+            # ✅ P4: نفس النمط — عكس قيود الإقفال وإعادة فتح الفترة في معاملة واحدة.
+            closing_service.bind_transaction(uow)
             result = closing_service.reopen_period(
                 period_name, current_user.get("username", "system"), reason="Admin reopen"
             )
             if result.get("success"):
+                uow.commit()
                 return ApiResponse(success=True, message=f"تم إعادة فتح الفترة {period_name} بنجاح")
+            uow.rollback()
             return ApiResponse(success=False, message=result.get("message", "فشل إعادة الفتح"))
     except Exception as e:
         logger.error(f"Error reopening fiscal period: {e}", exc_info=True)

@@ -890,16 +890,14 @@ async def run_due_recurring_entries(
     يُستخدم زر «تنفيذ القيود المستحقة الآن» في شاشة القيود الدورية.
     """
     try:
-        from core.application.accounting.recurring_service import (
-            process_due_recurring_entries,
-        )
+        # ✅ P4: التنفيذ عبر مدير المهام الموحّد (نفس مسار الإقلاع) — الجلسة
+        # والمعاملة والإحصاءات تأتي من هناك، والأخطاء تُجمع لا تُرفع.
+        from core.application.jobs.manager import run_job
 
         command_bus = bootstrap.container.resolve("command_bus")
-        with bootstrap.uow() as uow:
-            stats = process_due_recurring_entries(
-                uow.session, command_bus=command_bus
-            )
-            uow.commit()
+        session_factory = bootstrap.container.resolve("session_factory")
+        result = run_job("due_recurring_entries", session_factory, command_bus)
+        stats = result.stats
 
         message = (
             f"تم توليد {stats['generated']} قيد دوري"

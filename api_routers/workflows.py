@@ -13,6 +13,13 @@ from core.application.security.authorization import PermissionDeniedError
 
 router = APIRouter(prefix="", tags=["workflows"])
 
+# P4: بنية جدول الأصول الثابتة تُنشأ في الإقلاع عبر
+# startup.ensure_fixed_assets_extension. استدعاؤها داخل جسم كل طلب كان ينفّذ
+# DDL (ALTER TABLE/UPDATE) على كل استعلام، وDDL يأخذ قفلاً على كتالوج
+# PostgreSQL فيُسلسل الطلبات المتزامنة على قفل واحد. الراية التالية تجعل
+# الاستدعاء شبكة أمان لمرة واحدة فقط لكل عملية.
+_FIXED_ASSETS_SCHEMA_VERIFIED = False
+
 
 # =============================================================================
 # FIXED ASSETS ENDPOINTS - نقاط نهاية الأصول الثابتة
@@ -61,6 +68,24 @@ def _truncate_error(message: Optional[str]) -> str:
     """تقصير رسالة الخطأ لعرضها في تقرير التخطي."""
     text_ = str(message or "فشل الترحيل")
     return text_[:180]
+
+
+def _ensure_fixed_assets_schema(session) -> None:
+    """
+    شبكة أمان: تمديد جدول الأصول الثابتة يُطبَّق في الإقلاع.
+
+    تُستدعى هنا مرة واحدة فقط لكل عملية (راية على مستوى الوحدة) لأن تنفيذ
+    DDL داخل جسم الطلب يُسلسل الطلبات المتزامنة على قفل الكتالوج، وقد
+    يُسقط إنشاء الجدول مع تراجع المعاملة عند فشل لاحق في نفس الطلب.
+    """
+    global _FIXED_ASSETS_SCHEMA_VERIFIED
+    if _FIXED_ASSETS_SCHEMA_VERIFIED:
+        return
+    from core.infrastructure.db.migrations.m501_fixed_assets_extension import (
+        ensure_fixed_assets_extension as _ext,
+    )
+    _ext(session)
+    _FIXED_ASSETS_SCHEMA_VERIFIED = True
 
 
 @router.post("/api/assets", response_model=ApiResponse)
@@ -144,9 +169,6 @@ async def depreciation_preview(
         from datetime import date as _date
         from decimal import Decimal as _Dec
         from sqlalchemy import text as _text
-        from core.infrastructure.db.migrations.m501_fixed_assets_extension import (
-            ensure_fixed_assets_extension,
-        )
 
         if period:
             try:
@@ -163,7 +185,7 @@ async def depreciation_preview(
             p_year, p_month = today.year, today.month
 
         with bootstrap.uow() as u:
-            ensure_fixed_assets_extension(u.session)
+            _ensure_fixed_assets_schema(u.session)
             rows = u.session.execute(
                 _text(
                     "SELECT id, code, name, asset_type, status, acquisition_date, "
@@ -282,9 +304,6 @@ async def run_monthly_depreciation(
         from datetime import date as _date
         from decimal import Decimal as _Dec
         from sqlalchemy import text as _text
-        from core.infrastructure.db.migrations.m501_fixed_assets_extension import (
-            ensure_fixed_assets_extension,
-        )
         from core.application.m3_gl import post_journal, gl_line
 
         as_of = request.as_of_date or _date.today()
@@ -295,7 +314,7 @@ async def run_monthly_depreciation(
         total = _Dec("0")
 
         with bootstrap.uow() as u:
-            ensure_fixed_assets_extension(u.session)
+            _ensure_fixed_assets_schema(u.session)
             rows = u.session.execute(
                 _text(
                     "SELECT id, code, name, acquisition_cost, salvage_value, "

@@ -593,13 +593,14 @@ class PostingEngine:
     
     def reverse(self, original_entry: JournalEntry, 
                 reason: str, posted_by: str, auto_post: bool = True,
-                skip_save: bool = False) -> PostingResult:
+                skip_save: bool = False, commit: bool = True) -> PostingResult:
         """
         عكس قيد محاسبي مرحل - المصحّح بالكامل
         
         ✅ محدث: حفظ القيد الأصلي مع reversed_entry_id
         ✅ محدث: دعم skip_save
         ✅ محدث: التحقق من الفترة المالية
+        ✅ P4: commit=False لتمرير ترحيل القيد العكسي داخل معاملة المستدعي
         """
         if original_entry is None:
             return PostingResult(
@@ -663,7 +664,7 @@ class PostingEngine:
         
         # ترحيل القيد العكسي (مع احترام skip_save)
         if auto_post:
-            return self.post(reversal, posted_by, skip_save=skip_save)
+            return self.post(reversal, posted_by, skip_save=skip_save, commit=commit)
         else:
             # حفظ القيد العكسي كمسودة
             if self._journal_repo:
