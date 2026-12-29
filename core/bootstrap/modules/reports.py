@@ -230,11 +230,14 @@ class ReportsModule(Module):
         )
         
         # تقارير الضرائب
+        # المالك الوحيد لهذا المعالج وربطه بـ GetTaxReportQuery هو هذه الوحدة.
+        # أُضيف uow لأن التقرير يقرأ الأرقام الحقيقية من الفواتير المرحّلة
+        # وفواتير الموردين بدل الأصفار الثابتة السابقة.
         container.register(
             "get_tax_report_handler",
             "core.application.handlers.reports.GetTaxReportHandler",
             lifetime=ServiceLifetime.TRANSIENT,
-            dependencies=["tax_repo", "tax_period_repo", "ledger_engine"]
+            dependencies=["tax_repo", "tax_period_repo", "ledger_engine", "uow"]
         )
         
         # تقارير الأداء

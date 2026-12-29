@@ -352,6 +352,57 @@ async def account_statement(
         return ApiResponse(success=False, message=str(e), errors=[str(e)])
 
 
+@router.get("/api/reports/tax", response_model=ApiResponse)
+async def tax_report(
+    from_date: Optional[date] = Query(None),
+    to_date: Optional[date] = Query(None),
+    currency: str = Query("USD"),
+    tax_type: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user),
+    _auth: object = require_permission("accounting.view_trial_balance"),
+):
+    """
+    تقرير الضرائب لفترة محددة.
+
+    الأرقام تُقرأ من المستندات المرحّلة فعلياً:
+    - ضريبة المبيعات المحصّلة: فواتير البيع بحالة posted.
+    - ضريبة المشتريات المدفوعة: فواتير الموردين بحالة posted.
+
+    إن لم تُحدَّد التواريخ يُستخدم العام الحالي كاملاً (من 1 يناير إلى اليوم).
+    """
+    try:
+        from fastapi.encoders import jsonable_encoder
+
+        to_date = to_date or date.today()
+        from_date = from_date or date(to_date.year, 1, 1)
+        if from_date > to_date:
+            return ApiResponse(success=False, message="تاريخ البداية يجب أن يسبق تاريخ النهاية")
+
+        from core.application.reports.commands import GetTaxReportQuery
+
+        query_bus = bootstrap.container.resolve("query_bus")
+        query = GetTaxReportQuery(
+            from_date=from_date,
+            to_date=to_date,
+            currency=currency,
+            tax_type=tax_type,
+        )
+        result = query_bus.dispatch(query)
+        if result is None:
+            return ApiResponse(success=False, message="تعذّر توليد تقرير الضرائب")
+        if isinstance(result, dict) and result.get("success") is False:
+            return ApiResponse(
+                success=False,
+                message=result.get("message") or "تعذّر توليد تقرير الضرائب",
+                errors=list(result.get("errors") or []),
+            )
+        return ApiResponse(success=True, message="تم توليد تقرير الضرائب بنجاح",
+                           data=jsonable_encoder(result))
+    except Exception as e:
+        logger.error(f"Error generating tax report: {e}", exc_info=True)
+        return ApiResponse(success=False, message=str(e), errors=[str(e)])
+
+
 # =============================================================================
 # 32. BUDGETS (الميزانيات التقديرية)
 # =============================================================================

@@ -173,12 +173,10 @@ class TaxModule(Module):
             lifetime=ServiceLifetime.TRANSIENT,
             dependencies=["tax_engine"]
         )
-        container.register(
-            "get_tax_report_handler",
-            "core.application.handlers.tax.GetTaxReportQueryHandler",
-            lifetime=ServiceLifetime.TRANSIENT,
-            dependencies=["tax_repo", "tax_period_repo", "ledger_engine"]
-        )
+        # ملاحظة: معالج تقرير الضرائب (get_tax_report_handler) وربطه بـ
+        # GetTaxReportQuery يُسجَّلان في وحدة التقارير (modules/reports.py) فقط.
+        # كان هنا تسجيل ميت يشير إلى صنف غير موجود (GetTaxReportQueryHandler)،
+        # وقد أُزيل لأن الحاوية تُخفي التسجيلات المكررة بصمت فيصعب تتبّع المالك.
     
     def configure(self, container: 'DependencyContainer', config: Dict[str, Any]) -> None:
         """تسجيل Handlers في Command/Query Bus"""
@@ -272,9 +270,5 @@ class TaxModule(Module):
                 logger.info("✅ Registered CalculateTaxQuery")
             except Exception as e:
                 logger.error(f"❌ Failed to register CalculateTaxQuery: {e}")
-            
-            try:
-                query_bus.register("GetTaxReportQuery", "get_tax_report_handler")
-                logger.info("✅ Registered GetTaxReportQuery")
-            except Exception as e:
-                logger.error(f"❌ Failed to register GetTaxReportQuery: {e}")
+
+            # GetTaxReportQuery يُربَط في وحدة التقارير فقط (المالك الوحيد).

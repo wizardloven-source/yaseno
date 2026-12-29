@@ -35,6 +35,73 @@ class FundService:
         self._transfer_repo = transfer_repo
         self._uow = uow
         self._clock = get_clock()
+
+    # =========================================================================
+    # سعر الصرف
+    # =========================================================================
+
+    def _lookup_exchange_rate(self, from_currency: str, to_currency: str) -> Optional[Decimal]:
+        """
+        جلب سعر الصرف بين عملتين من قاعدة البيانات.
+
+        المصدر الأول: جدول exchange_rates (الأحدث تاريخ سريان لا يتجاوز اليوم).
+        المصدر الثاني: حقل exchange_rates داخل جدول currencies (JSONB).
+
+        Returns:
+            Decimal: سعر الصرف، أو None إن تعذّر إيجاده.
+        """
+        from sqlalchemy import text
+
+        base = (from_currency or "").strip().upper()
+        target = (to_currency or "").strip().upper()
+        if not base or not target:
+            return None
+        if base == target:
+            return Decimal('1')
+
+        session = getattr(self._uow, "session", None)
+        if session is None:
+            return None
+
+        # (1) جدول أسعار الصرف الرسمي
+        try:
+            rate = session.execute(text(
+                "SELECT er.rate FROM exchange_rates er "
+                "JOIN currencies fc ON fc.id = er.from_currency_id "
+                "JOIN currencies tc ON tc.id = er.to_currency_id "
+                "WHERE UPPER(fc.code) = :base AND UPPER(tc.code) = :target "
+                "AND er.effective_date <= CURRENT_DATE "
+                "ORDER BY er.effective_date DESC LIMIT 1"
+            ), {"base": base, "target": target}).scalar()
+            if rate is not None and Decimal(str(rate)) > 0:
+                return Decimal(str(rate))
+        except Exception:
+            pass
+
+        # (2) حقل JSONB على العملة نفسها
+        try:
+            raw = session.execute(text(
+                "SELECT exchange_rates FROM currencies WHERE UPPER(code) = :base LIMIT 1"
+            ), {"base": base}).scalar()
+            if isinstance(raw, dict):
+                rate = raw.get(target)
+            elif isinstance(raw, list):
+                rate = None
+                for item in raw:
+                    if not isinstance(item, dict):
+                        continue
+                    code = str(item.get("currency") or item.get("code") or "").upper()
+                    if code == target:
+                        rate = item.get("rate")
+                        break
+            else:
+                rate = None
+            if rate is not None and Decimal(str(rate)) > 0:
+                return Decimal(str(rate))
+        except Exception:
+            pass
+
+        return None
     
     # =========================================================================
     # عمليات الصندوق الأساسية
@@ -230,7 +297,7 @@ class FundService:
         from_currency = from_currency or from_fund.currency
         to_currency = to_currency or to_fund.currency
         
-        # حساب سعر الصرف (تبسيط: 1:1 إذا كانت العملات متطابقة)
+        # حساب سعر الصرف (1:1 إذا كانت العملات متطابقة)
         exchange_rate = Decimal('1')
         if from_currency != to_currency:
             if not auto_convert:
@@ -238,9 +305,15 @@ class FundService:
                     f"Cannot transfer between different currencies without auto-convert: "
                     f"{from_currency} -> {to_currency}"
                 )
-            # هنا يمكن إضافة منطق جلب سعر الصرف من خدمة العملات
-            # مؤقتاً: استخدام سعر ثابت
-            exchange_rate = Decimal('1')  # سيتم استبداله بسعر حقيقي
+            # سعر الصرف الحقيقي من جدول exchange_rates أو من حقل العملة JSONB.
+            # كان الكود سابقاً يستخدم Decimal('1') دائماً، فيحوّل بين عملتين
+            # مختلفتين بسعر وهمي 1:1 ويُفسد أرصدة الصندوقين.
+            exchange_rate = self._lookup_exchange_rate(from_currency, to_currency)
+            if exchange_rate is None:
+                raise ValueError(
+                    f"لا يوجد سعر صرف معروف بين العملتين "
+                    f"{from_currency} و {to_currency} — تعذّر تنفيذ التحويل"
+                )
         
         # إنشاء التحويل
         transfer = FundTransfer.create(
@@ -249,7 +322,8 @@ class FundService:
             amount=Money(amount, from_currency),
             exchange_rate=exchange_rate,
             reason=reason,
-            created_by=created_by
+            created_by=created_by,
+            to_currency=to_currency
         )
         
         # تنفيذ التحويل (تبسيط: مباشر بدون موافقة)

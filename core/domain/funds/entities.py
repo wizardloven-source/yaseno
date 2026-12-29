@@ -948,7 +948,8 @@ class FundTransfer:
         amount: Money,
         exchange_rate: Decimal,
         reason: str,
-        created_by: str
+        created_by: str,
+        to_currency: Optional[str] = None
     ) -> 'FundTransfer':
         """إنشاء تحويل جديد"""
         if from_fund_id == to_fund_id:
@@ -959,7 +960,10 @@ class FundTransfer:
             raise ValueError("Exchange rate must be positive")
         
         from_currency = amount.currency
-        to_currency = from_currency
+        # عملة الصندوق المستقبِل: يجوز أن تختلف عن عملة المصدر، وسعر الصرف
+        # يحوّل بينهما. كان الكود يفرض to_currency = from_currency دائماً فيُخفي
+        # فروق العملة في التحويلات بين الصناديق.
+        to_currency = (to_currency or from_currency).strip().upper() or from_currency
         
         converted_amount = Money(amount.amount * exchange_rate, to_currency)
         

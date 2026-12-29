@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, status
 from decimal import Decimal, ROUND_HALF_UP
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from datetime import date as date_type
 from typing import Optional
 import uuid
@@ -432,11 +432,21 @@ def _extract_entry_id(result):
     return None
 
 
+def _fx_posting_error_detail(result) -> str:
+    """بناء رسالة خطأ مفهومة من نتيجة ترحيل فاشلة."""
+    message = (getattr(result, "message", None) or "تعذّر ترحيل قيد إعادة تقييم العملات")
+    errors = list(getattr(result, "errors", None) or [])
+    if not errors:
+        return message
+    return f"{message} — {'; '.join(str(e) for e in errors)}"
+
+
 @router.post("/api/currency/revaluation", response_model=ApiResponse)
 async def run_fx_revaluation(request: RevaluationRequest, current_user: dict = Depends(get_current_user), _auth: object = require_permission("accounting.post_entry")):
     try:
         from sqlalchemy import text
-        from core.application.accounting.commands import CreateJournalEntryCommand, PostJournalEntryCommand
+        from core.domain.accounting.entities import JournalEntry, JournalLine
+        from core.domain.shared.value_objects import AccountCode, Money
 
         with bootstrap.uow() as uow:
             base_code = uow.session.execute(text(
@@ -534,39 +544,61 @@ async def run_fx_revaluation(request: RevaluationRequest, current_user: dict = D
                                    data={"as_of_date": request.as_of_date.isoformat(), "base_currency": base_code,
                                          "adjustments": [], "skipped": skipped})
 
-        command = CreateJournalEntryCommand(
-            date=request.as_of_date,
+        # ------------------------------------------------------------------
+        # الترحيل: معاملة واحدة فقط.
+        # النسخة السابقة كانت تُنشئ القيد عبر command_bus ثم تفتح uow ثانية
+        # لتحديث transaction_type/reference ثم تُرحّل عبر command_bus مرة أخرى،
+        # وكان فشل الترحيل يُبتلع فيُعاد success=True و is_posted=False.
+        # الآن: بناء القيد مباشرة وترحيله بنفس الجلسة، وcommit واحد، والفشل صريح.
+        # ------------------------------------------------------------------
+        username = current_user["username"]
+        reference = f"FX-REVALUATION-{request.as_of_date.isoformat()}"
+
+        entry_lines = []
+        for line in lines:
+            debit_amount = Decimal(str(line.get("debit") or 0))
+            credit_amount = Decimal(str(line.get("credit") or 0))
+            entry_lines.append(JournalLine(
+                account_code=AccountCode(line["account_code"]),
+                debit=Money(debit_amount, base_code),
+                credit=Money(credit_amount, base_code),
+            ))
+
+        entry = JournalEntry(
+            date=datetime.combine(request.as_of_date, datetime.min.time()).replace(tzinfo=timezone.utc),
             description="إعادة تقييم فروق العملات الأجنبية",
-            lines=lines,
+            lines=entry_lines,
             transaction_type="fx_revaluation",
-            reference_id=f"FX-REVALUATION-{request.as_of_date.isoformat()}",
-            created_by=current_user["username"],
+            reference=reference,
+            created_by=username,
         )
-        command_bus = bootstrap.container.resolve("command_bus")
-        created = command_bus.dispatch(command)
-        entry_id = _extract_entry_id(created)
 
-        with bootstrap.uow() as uow:
-            uow.session.execute(
-                text("UPDATE journal_entries SET transaction_type = 'fx_revaluation', reference = :ref "
-                     "WHERE id::text = :eid"),
-                {"ref": f"FX-REVALUATION-{request.as_of_date.isoformat()}", "eid": entry_id},
-            )
-            uow.commit()
+        # نفس نسخة الـ uow: المحرّك Scoped، وحلّه داخل النطاق يعيد جلسته نفسها.
+        engine = bootstrap.container.resolve("posting_engine")
+        engine._uow = uow
+        result = engine.post(entry, username, commit=False)
+        if not result or not result.success:
+            detail = _fx_posting_error_detail(result)
+            uow.rollback()
+            return ApiResponse(success=False, message=detail, errors=[detail])
 
-        posted = False
-        try:
-            command_bus.dispatch(PostJournalEntryCommand(entry_id=entry_id, posted_by=current_user["username"]))
-            posted = True
-        except Exception:
-            posted = False
+        entry_id = str(entry.id)
+
+        # المُستودع المستخدم من المحرّك قد يُسقط transaction_type/reference عند
+        # الحفظ، فنثبّتهما صراحةً في نفس المعاملة قبل الـ commit الوحيد.
+        uow.session.execute(
+            text("UPDATE journal_entries SET transaction_type = 'fx_revaluation', reference = :ref "
+                 "WHERE id::text = :eid"),
+            {"ref": reference, "eid": entry_id},
+        )
+        uow.commit()
 
         return ApiResponse(success=True, message="تم تنفيذ إعادة تقييم العملات بنجاح",
                            data={
                                "as_of_date": request.as_of_date.isoformat(),
                                "base_currency": base_code,
                                "entry_id": entry_id,
-                               "is_posted": posted,
+                               "is_posted": bool(getattr(result, "success", False)),
                                "adjustments": summary,
                                "skipped": skipped,
                                "total_fx_difference": float(sum(s["fx_difference"] for s in summary)),
